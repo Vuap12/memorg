@@ -4,7 +4,8 @@ This module exposes the Memorg functionality as an MCP (Model Context Protocol) 
 """
 import asyncio
 import logging
-from typing import Dict, Any, Optional
+import sys
+from typing import Dict, Any, Literal, Optional
 from fastmcp import FastMCP
 from fastmcp.resources import FileResource
 from openai import AsyncOpenAI
@@ -173,10 +174,20 @@ class MemorgMCP:
     
     
     
-    def run(self, host: str = "127.0.0.1", port: int = 3000):
+    def run(
+        self,
+        transport: Literal["stdio", "sse"] = "stdio",
+        host: str = "127.0.0.1",
+        port: int = 3000,
+    ):
         """Run the MCP server."""
-        logger.info(f"Starting Memorg MCP server on {host}:{port}")
-        self.mcp.run(host=host, port=port)
+        if transport == "sse":
+            self.mcp.settings.host = host
+            self.mcp.settings.port = port
+            logger.info(f"Starting Memorg MCP server (sse) on {host}:{port}")
+        else:
+            logger.info("Starting Memorg MCP server (stdio)")
+        self.mcp.run(transport=transport)
 
 _default_instance: Optional[MemorgMCP] = None
 
@@ -199,6 +210,8 @@ if __name__ == "__main__":
     load_dotenv()
     logging.basicConfig(
         level=logging.INFO,
-        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+        format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+        stream=sys.stderr,
+        force=True,
     )
     MemorgMCP().run()

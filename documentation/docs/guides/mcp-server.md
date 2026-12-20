@@ -12,26 +12,29 @@ The server is implemented in `memorg/mcp/server.py` as `MemorgMCP`, with the CLI
 
 ## Starting the Server
 
+By default, `memorg-mcp` runs over `stdio` (the transport expected by Claude Desktop, Claude Code, and Cursor). All status output and logs are written to `stderr` so `stdout` stays clean for JSON-RPC frames:
+
 ```bash
-memorg-mcp
+memorg-mcp --db-path ~/.memorg/memorg.db
 ```
 
-With explicit options:
+To expose the server over SSE instead:
 
 ```bash
-memorg-mcp --host 127.0.0.1 --port 3000 --db-path memorg.db --log-level INFO
+memorg-mcp --transport sse --host 127.0.0.1 --port 3000 --db-path memorg.db --log-level INFO
 ```
 
 ## Command-Line Options
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--host` | `127.0.0.1` | Host to bind |
-| `--port` | `3000` | Port to bind |
+| `--transport` | `stdio` | MCP transport: `stdio` or `sse` |
+| `--host` | `127.0.0.1` | Host to bind (only used with `--transport sse`) |
+| `--port` | `3000` | Port to bind (only used with `--transport sse`) |
 | `--db-path` | `memorg.db` | SQLite + USearch base path |
 | `--log-level` | `INFO` | One of `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
 
-On `KeyboardInterrupt` the CLI prints `Shutting down Memorg MCP server...` and exits cleanly.
+All status messages and logs go to `stderr`. On `KeyboardInterrupt` the CLI prints `Shutting down Memorg MCP server...` to `stderr` and exits cleanly.
 
 ## Available MCP Tools
 
@@ -183,22 +186,61 @@ Optimize free-form content for a token budget. The server passes an empty `entit
 }
 ```
 
-## Claude Desktop Integration
+## Client Integration
 
-Add the server to your Claude Desktop configuration. The exact path is platform-dependent (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS).
+All local MCP clients talk to `memorg-mcp` over `stdio` (the default transport). Pass `OPENAI_API_KEY` via `env` so the server can initialize `AsyncOpenAI` when tools are invoked.
+
+### Claude Desktop
+
+Add the server to your Claude Desktop configuration (`~/Library/Application Support/Claude/claude_desktop_config.json` on macOS, `%APPDATA%\Claude\claude_desktop_config.json` on Windows):
 
 ```json
 {
   "mcpServers": {
     "memorg": {
       "command": "memorg-mcp",
-      "args": ["--port", "3000"]
+      "args": ["--db-path", "/path/to/memorg.db"],
+      "env": {
+        "OPENAI_API_KEY": "sk-..."
+      }
     }
   }
 }
 ```
 
 Restart Claude Desktop and the six tools above become available in chats.
+
+### Claude Code
+
+Register the stdio server with the `claude` CLI (passing `OPENAI_API_KEY` via `-e` or your shell environment):
+
+```bash
+claude mcp add memorg -e OPENAI_API_KEY=sk-... -- memorg-mcp --db-path ~/.memorg/memorg.db
+```
+
+If `OPENAI_API_KEY` is already exported in your environment, you can omit `-e`:
+
+```bash
+claude mcp add memorg -- memorg-mcp --db-path ~/.memorg/memorg.db
+```
+
+### Cursor
+
+Add `.cursor/mcp.json` in your workspace (or `~/.cursor/mcp.json` globally):
+
+```json
+{
+  "mcpServers": {
+    "memorg": {
+      "command": "memorg-mcp",
+      "args": ["--db-path", "/path/to/memorg.db"],
+      "env": {
+        "OPENAI_API_KEY": "sk-..."
+      }
+    }
+  }
+}
+```
 
 ## Example Conversation
 

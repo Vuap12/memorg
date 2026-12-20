@@ -1,7 +1,11 @@
 import json
+import sys
 from datetime import datetime
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
+
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
 import pytest
 
@@ -29,6 +33,14 @@ def test_mcp_initialization():
 # Tool behaviour, with a mocked MemorgSystem (no OpenAI or disk access).
 
 _NOW = datetime(2026, 1, 2, 3, 4, 5)
+_EXPECTED_TOOLS = {
+    "create_session",
+    "start_conversation",
+    "add_exchange",
+    "search_context",
+    "get_memory_usage",
+    "optimize_context",
+}
 
 
 @pytest.fixture
@@ -46,10 +58,7 @@ async def _call(server, name, **arguments):
 
 async def test_registers_the_six_tools(server):
     names = {tool.name for tool in await server.mcp.list_tools()}
-    assert names == {
-        "create_session", "start_conversation", "add_exchange",
-        "search_context", "get_memory_usage", "optimize_context",
-    }
+    assert names == _EXPECTED_TOOLS
 
 
 async def test_create_session(server):
@@ -150,3 +159,59 @@ async def test_system_errors_propagate(server):
     server.system.start_conversation.side_effect = RuntimeError("storage down")
     with pytest.raises(Exception, match="storage down"):
         await server.mcp.call_tool("start_conversation", {"session_id": "s1"})
+
+
+def test_run_sets_host_port_only_for_sse():
+    server = MemorgMCP()
+    default_host = server.mcp.settings.host
+    default_port = server.mcp.settings.port
+    server.mcp.run = MagicMock()
+
+    server.run(transport="stdio", host="0.0.0.0", port=9999)
+    assert server.mcp.settings.host == default_host
+    assert server.mcp.settings.port == default_port
+    server.mcp.run.assert_called_once_with(transport="stdio")
+
+    server.mcp.run.reset_mock()
+    server.run(transport="sse", host="0.0.0.0", port=4123)
+    assert server.mcp.settings.host == "0.0.0.0"
+    assert server.mcp.settings.port == 4123
+    server.mcp.run.assert_called_once_with(transport="sse")
+
+
+def test_cli_stdio_writes_only_to_stderr(monkeypatch, capsys, tmp_path):
+    import memorg.mcp.cli as mcp_cli
+
+    server_cls = MagicMock()
+    basic_config = MagicMock()
+    monkeypatch.setattr(mcp_cli, "load_dotenv", lambda: None)
+    monkeypatch.setattr(mcp_cli, "MemorgMCP", server_cls)
+    monkeypatch.setattr(mcp_cli.logging, "basicConfig", basic_config)
+    monkeypatch.setattr(
+        sys, "argv", ["memorg-mcp", "--db-path", str(tmp_path / "cli.db")]
+    )
+
+    mcp_cli.main()
+
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "Starting Memorg MCP server (stdio)" in captured.err
+    assert basic_config.call_args.kwargs["stream"] is sys.stderr
+    assert basic_config.call_args.kwargs["force"] is True
+    server_cls.return_value.run.assert_called_once_with(
+        transport="stdio", host="127.0.0.1", port=3000
+    )
+
+
+async def test_memorg_mcp_stdio_subprocess_lists_exact_six_tools(tmp_path):
+    db_file = tmp_path / "stdio-test.db"
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "memorg.mcp.cli", "--transport", "stdio", "--db-path", str(db_file)],
+    )
+    async with stdio_client(params) as (read, write):
+        async with ClientSession(read, write) as session:
+            await session.initialize()
+            result = await session.list_tools()
+            names = {tool.name for tool in result.tools}
+            assert names == _EXPECTED_TOOLS
