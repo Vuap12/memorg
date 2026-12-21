@@ -52,6 +52,13 @@ We keep a [CHANGELOG](CHANGELOG.md) in the [Keep a Changelog](https://keepachang
 - Changes to the public surface (Python API, CLI, MCP tool names, or the on-disk storage format) must be called out under **Changed** or **Removed**.
 - Storage-format changes must include a migration or a documented export/import path in the same PR, because an incompatible change loses users' memory data.
 
+## Releasing
+
+1. Move the `## [Unreleased]` entries in `CHANGELOG.md` into a new `## [X.Y.Z] - YYYY-MM-DD` section and update the compare links at the bottom.
+2. Bump the version in `pyproject.toml`, merge, then tag `vX.Y.Z` on `main` and push the tag (`git push origin vX.Y.Z`).
+3. The release workflow creates a **draft** GitHub Release with that changelog section as its notes. It fails if the section is missing.
+4. Check the draft and click **Publish release**; publishing starts the PyPI workflow.
+
 ## Areas that need help
 
 - Documentation polish and missing examples
@@ -87,4 +94,4 @@ Open an issue tagged `question` if you're unsure about:
 - Architecture or design decisions
 - Whether a feature is planned
 
-Reaching the maintainer privately: **me@dipankar.name**.
+For anything else, ask in this repository's [Discussions](https://github.com/neul-labs/memorg/discussions). Security issues go through [private vulnerability reporting](https://github.com/neul-labs/memorg/security/advisories/new) (see [SECURITY.md](SECURITY.md)).
