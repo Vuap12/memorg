@@ -22,6 +22,7 @@ from memorg.window_optimizer import (
     ContextWindowOptimizer, ProgressiveSummarization,
     TokenOptimizer
 )
+from memorg.retention import RetentionManager, RetentionPolicy, ErasureReport
 from memorg.storage.sqlite_storage import SQLiteStorageAdapter
 from memorg.vector_store.usearch_vector_store import USearchVectorStore
 from memorg.model_config import DEFAULT_CHAT_MODEL, DEFAULT_EMBEDDING_MODEL
@@ -49,6 +50,7 @@ class MemorgSystem:
         embedding_dim: Optional[int] = None,  # Expected embedding size; checked against the vector store
         *,
         llm_client: Optional[LLMClient] = None,  # Any provider implementing memorg.llm.LLMClient
+        retention_policy: Optional[RetentionPolicy] = None,  # Used by apply_retention()
     ):
         """
         Pass exactly one model client: ``openai_client`` (an ``AsyncOpenAI``
@@ -119,6 +121,10 @@ class MemorgSystem:
             embedding_model=embedding_model,
         )
         
+        # Erasure and retention across the storage adapter and vector store
+        self.retention_policy = retention_policy
+        self.retention = RetentionManager(storage, vector_store)
+
         logger.info("Initialized MemorgSystem with all components")
 
     async def create_session(self, user_id: str, config: Dict[str, Any]) -> Session:
@@ -314,6 +320,57 @@ class MemorgSystem:
                 "vector_count": 0,
                 "index_size": 0
             }
+
+    # Erasure and retention
+    async def forget_conversation(self, conversation_id: str, *, vacuum: bool = True) -> ErasureReport:
+        """
+        Erase a conversation and everything under it: its topics, exchanges,
+        memory items parented to any of them, their vectors, and the copies
+        embedded in the parent session row.
+
+        With ``vacuum=True`` (the default) the SQLite file is compacted
+        afterwards so the deleted text is not left in free pages.
+        """
+        logger.info("Erasing conversation_id=%s", conversation_id)
+        return await self._erase(self.retention.forget([conversation_id], vacuum=vacuum))
+
+    async def forget_session(self, session_id: str, *, vacuum: bool = True) -> ErasureReport:
+        """Erase a session and everything under it (see :meth:`forget_conversation`)."""
+        logger.info("Erasing session_id=%s", session_id)
+        return await self._erase(self.retention.forget([session_id], vacuum=vacuum))
+
+    async def forget_user(self, user_id: str, *, vacuum: bool = True) -> ErasureReport:
+        """Erase every session belonging to ``user_id`` and everything under them."""
+        logger.info("Erasing all sessions for a user")
+        return await self._erase(self.retention.forget_user(user_id, vacuum=vacuum))
+
+    async def apply_retention(
+        self,
+        policy: Optional[RetentionPolicy] = None,
+        *,
+        now: Optional[datetime] = None,
+        vacuum: bool = True,
+    ) -> ErasureReport:
+        """
+        Erase every record tree (normally a session and its contents) with no
+        activity within the policy's ``max_age``. Uses ``policy`` or, if not
+        given, the ``retention_policy`` passed to the constructor. memorg does
+        not call this on its own; schedule it in your application.
+        """
+        policy = policy or self.retention_policy
+        if policy is None:
+            raise ValueError("no retention policy: pass one or set retention_policy= on MemorgSystem")
+        return await self._erase(self.retention.apply_policy(policy, now=now, vacuum=vacuum))
+
+    async def _erase(self, erasure) -> ErasureReport:
+        report = await erasure
+        # Drop in-process caches that may hold embeddings of erased records.
+        for system in (self.retrieval_system, getattr(self.memory_manager, "retrieval_system", None)):
+            scorer = getattr(system, "relevance_scorer", None)
+            cache = getattr(scorer, "_similarity_cache", None)
+            if isinstance(cache, dict):
+                cache.clear()
+        return report
 
     # New methods for the generic memory abstraction
     async def create_memory_item(

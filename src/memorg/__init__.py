@@ -4,6 +4,7 @@ import importlib.metadata as _metadata
 
 from .llm import LLMClient, OpenAIClient
 from .main import MemorgSystem
+from .retention import RetentionPolicy, ErasureReport
 from .models import Session, Conversation, Topic, Exchange, Entity
 from .context_store import ContextStore
 from .context_manager import ContextManager
@@ -14,6 +15,8 @@ __all__ = [
     "MemorgSystem",
     "LLMClient",
     "OpenAIClient",
+    "RetentionPolicy",
+    "ErasureReport",
     "Session", 
     "Conversation",
     "Topic",

@@ -193,6 +193,37 @@ class USearchVectorStore(VectorStore):
             )
             await db.commit()
 
+    async def purge_vectors(self, string_ids) -> int:
+        """Hard-delete vectors: remove their rows (vector and text) and rebuild the index.
+
+        Unlike :meth:`delete_vector`, which only marks a row as deleted, this
+        removes the data, and the rebuilt USearch index file no longer holds the
+        vectors. Soft-deleted entries are dropped from the index file too.
+        Returns the number of rows removed.
+        """
+        ids = [str(i) for i in string_ids]
+        if not ids:
+            return 0
+        removed = 0
+        async with aiosqlite.connect(self.db_path) as db:
+            for start in range(0, len(ids), 500):
+                chunk = ids[start:start + 500]
+                placeholders = ",".join("?" * len(chunk))
+                cursor = await db.execute(
+                    f"DELETE FROM vector_metadata WHERE string_id IN ({placeholders})",
+                    chunk,
+                )
+                removed += cursor.rowcount
+            await db.commit()
+        if removed:
+            await self.reindex()
+        return removed
+
+    async def vacuum(self) -> None:
+        """Rewrite the SQLite file so deleted vector rows are physically removed."""
+        async with aiosqlite.connect(self.db_path) as db:
+            await db.execute("VACUUM")
+
     async def reindex(self) -> None:
         """Reindex the USearch index by removing soft-deleted items."""
         # Get all non-deleted vectors from SQLite

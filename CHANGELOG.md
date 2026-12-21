@@ -17,6 +17,15 @@ and this project follows the [versioning policy](#versioning) below.
   `MemorgCLI(..., llm_client=...)` and `MemorgMCP(..., llm_client=...)`)
   to use a local model or another provider. Passing an `AsyncOpenAI`
   client as `openai_client` works as before (#35).
+- Erasure and retention: `MemorgSystem.forget_conversation()`,
+  `forget_session()` and `forget_user()` delete a record and everything
+  under it from every store memorg writes (SQLite collections and their
+  full-text indexes, copies embedded in parent rows, memory items
+  parented to the deleted records, vector metadata and the USearch index
+  file), then compact the database. `RetentionPolicy(max_age=...)` with
+  `apply_retention()` erases record trees with no activity within
+  `max_age`. New `USearchVectorStore.purge_vectors()` (hard delete) and
+  `vacuum()` on the SQLite storage adapter and vector store (#37).
 
 ### Changed
 - Importing `memorg` no longer configures logging, loads a `.env` file,

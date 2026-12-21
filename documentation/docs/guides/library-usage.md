@@ -198,6 +198,54 @@ prompt_template = await system.optimize_context(
 
 `EntityType` is one of `PERSON`, `ORGANIZATION`, `LOCATION`, `CONCEPT`, `EVENT`, `OTHER`. The return value is a prompt template string built from the optimized content (`ProgressiveSummarization` + `TokenOptimizer` under the hood).
 
+## Deleting Data and Retention
+
+To erase a conversation, a session or everything for one user:
+
+```python
+report = await system.forget_conversation(conversation.id)
+report = await system.forget_session(session.id)
+report = await system.forget_user("user-123")
+
+print(report.deleted)          # ids removed, by collection
+print(report.vectors_removed)  # rows removed from the vector store
+```
+
+Each call removes the record and everything under it from every store
+memorg writes:
+
+- its row in the SQLite collections (`sessions`, `conversations`, `topics`,
+  `exchanges`, `custom_memory`) and the full-text (FTS5) index;
+- the copies embedded in parent rows (a session row holds its
+  conversations, a conversation row its topics, a topic row its exchanges);
+- generic memory items whose `parent_id` points at a deleted record;
+- the vector store's metadata row (vector and text) and the vector in the
+  USearch index file, which is rebuilt.
+
+By default the database is then compacted (`VACUUM`, after merging the
+full-text indexes) so deleted text does not stay in free pages of the file.
+Pass `vacuum=False` to skip that, for example when erasing many records in a
+row, and compact once at the end. Erasure is not transactional: run it while
+nothing else writes to the same database. Copies outside memorg, such as
+backups or text you sent to your model provider, are not affected.
+
+### Retention policy
+
+```python
+from datetime import timedelta
+from memorg import RetentionPolicy
+
+system = MemorgSystem(..., retention_policy=RetentionPolicy(max_age=timedelta(days=30)))
+
+# Run this on a schedule, for example once a day:
+report = await system.apply_retention()
+```
+
+`apply_retention()` erases every top-level record tree (normally a session
+with its contents, or a standalone memory item) whose most recent
+`created_at`/`updated_at` is older than `max_age`. Records with no timestamp
+are kept. memorg does not run the policy in the background.
+
 ## Memory Usage Tracking
 
 ```python

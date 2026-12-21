@@ -164,6 +164,22 @@ class SQLiteStorageAdapter(StorageAdapter):
             )
             await db.commit()
 
+    async def vacuum(self) -> None:
+        """Physically remove deleted data from the database file.
+
+        SQLite keeps deleted rows in free pages, and FTS5 keeps deleted terms
+        in its index until segments are merged, so text from deleted rows can
+        stay readable in the file. This merges the full-text indexes and
+        rewrites the file. It locks the database while it runs.
+        """
+        async with aiosqlite.connect(self.db_path) as db:
+            for collection in ["sessions", "conversations", "topics", "exchanges", "custom_memory"]:
+                await db.execute(
+                    f"INSERT INTO {collection}_fts({collection}_fts) VALUES ('optimize')"
+                )
+            await db.commit()
+            await db.execute("VACUUM")
+
     async def get_stats(self) -> Dict[str, int]:
         """Get storage statistics."""
         try:
