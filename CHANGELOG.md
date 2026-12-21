@@ -8,6 +8,8 @@ and this project follows the [versioning policy](#versioning) below.
 ## [Unreleased]
 
 ### Added
+- The CLI and MCP server now support Azure OpenAI and OpenAI-compatible
+  endpoints with configurable model names and embedding dimensions (#25).
 - Project docs: CONTRIBUTING, SECURITY, `AGENTS.md` and an expanded
   documentation site (`documentation/`, MkDocs), with a link to the
   public roadmap board from CONTRIBUTING.

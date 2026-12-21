@@ -7,6 +7,7 @@ Memorg exposes the same underlying system through three surfaces: a Python libra
 - [CLI Guide](cli-guide.md) — every interactive command in `memorg`
 - [Library Usage](library-usage.md) — sessions, conversations, topics, exchanges, and the memory abstraction
 - [MCP Server](mcp-server.md) — `memorg-mcp` for Claude Desktop and other MCP clients
+- [Using your own model endpoint](model-endpoint.md) — Azure OpenAI, vLLM and Ollama
 - [Usage Patterns](usage-patterns.md) — recurring scenarios and how the components cooperate to handle them
 
 ## Choosing the Right Surface

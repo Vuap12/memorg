@@ -7,8 +7,8 @@ Memorg ships with a Model Context Protocol server, `memorg-mcp`, built on `fastm
 The server is implemented in `memorg/mcp/server.py` as `MemorgMCP`, with the CLI entry point in `memorg/mcp/cli.py`. On startup it constructs a `MemorgSystem` with:
 
 - `SQLiteStorageAdapter(db_path)`
-- `USearchVectorStore(db_path)`
-- `AsyncOpenAI()` (reads `OPENAI_API_KEY` from the environment, including `.env`)
+- A USearch vector store sized for the configured embedding model
+- An OpenAI or Azure client selected by [the endpoint configuration](model-endpoint.md)
 
 ## Starting the Server
 
@@ -188,7 +188,7 @@ Optimize free-form content for a token budget. The server passes an empty `entit
 
 ## Client Integration
 
-All local MCP clients talk to `memorg-mcp` over `stdio` (the default transport). Pass `OPENAI_API_KEY` via `env` so the server can initialize `AsyncOpenAI` when tools are invoked.
+All local MCP clients talk to `memorg-mcp` over `stdio` (the default transport). For the default provider, pass `OPENAI_API_KEY` via `env` so the server can initialize `AsyncOpenAI` when tools are invoked.
 
 ### Claude Desktop
 

@@ -2,7 +2,6 @@ import asyncio
 import os
 from typing import Optional, List, Any
 from datetime import datetime
-from openai import AsyncOpenAI
 from rich.console import Console
 from rich.markdown import Markdown
 from rich.prompt import Prompt
@@ -13,10 +12,8 @@ import logging
 
 from memorg.llm import LLMClient
 from memorg._env import db_path_from_env, log_level_from_env
-from memorg.main import MemorgSystem
+from memorg._runtime import ProviderConfigError, make_system
 from memorg.models import SearchScope
-from memorg.storage.sqlite_storage import SQLiteStorageAdapter
-from memorg.vector_store.usearch_vector_store import USearchVectorStore
 
 from dotenv import load_dotenv
 
@@ -30,13 +27,8 @@ class MemorgCLI:
         llm_client: Optional[LLMClient] = None,
     ):
         self.console = Console()
-        # Use the given provider, or fall back to OpenAI with the API key.
-        self.client = llm_client if llm_client is not None else AsyncOpenAI(api_key=api_key)
-        self.system = MemorgSystem(
-            storage=SQLiteStorageAdapter(db_path),
-            vector_store=USearchVectorStore(db_path),
-            openai_client=self.client
-        )
+        self.system = make_system(db_path, api_key=api_key, llm_client=llm_client)
+        self.client = self.system.openai_client
         self.current_session: Optional[str] = None
         self.current_conversation: Optional[str] = None
         self.current_topic: Optional[str] = None
@@ -332,12 +324,11 @@ async def main():
             logging.StreamHandler()
         ]
     )
-    api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        print("Please set OPENAI_API_KEY environment variable")
+    try:
+        cli = MemorgCLI(os.getenv("OPENAI_API_KEY"), db_path=db_path_from_env())
+    except ProviderConfigError as exc:
+        print(exc)
         return
-
-    cli = MemorgCLI(api_key, db_path=db_path_from_env())
     await cli.chat()
 
 if __name__ == "__main__":

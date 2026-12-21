@@ -15,7 +15,9 @@ Welcome to Memorg CLI Chat!
 Type 'help' for available commands or start chatting.
 ```
 
-The CLI requires `OPENAI_API_KEY` either in the environment or in a `.env` file in the working directory. Missing key:
+For Azure or a local server, see [Using your own model endpoint](model-endpoint.md).
+
+The default OpenAI configuration requires `OPENAI_API_KEY` either in the environment or in a `.env` file in the working directory. Missing key:
 
 ```
 Please set OPENAI_API_KEY environment variable

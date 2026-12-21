@@ -75,6 +75,7 @@ nav:
     - CLI Guide: guides/cli-guide.md
     - Library Usage: guides/library-usage.md
     - MCP Server: guides/mcp-server.md
+    - Using your own model endpoint: guides/model-endpoint.md
     - Usage Patterns: guides/usage-patterns.md
   - API Reference:
     - reference/index.md
