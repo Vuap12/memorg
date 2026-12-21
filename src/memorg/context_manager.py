@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import math
 from openai import AsyncOpenAI
+from memorg.llm import LLMClient, as_llm_client
 from memorg.model_config import DEFAULT_CHAT_MODEL, encoding_for_model
 import logging
 from memorg.models import Exchange, Topic, Conversation, Entity
@@ -157,7 +158,7 @@ class ExtractiveSummarization(CompressionStrategy):
     This strategy uses GPT-4 to create concise summaries while preserving
     important entities and their relationships.
     """
-    def __init__(self, openai_client: AsyncOpenAI, model: str = DEFAULT_CHAT_MODEL):
+    def __init__(self, openai_client: "LLMClient | AsyncOpenAI", model: str = DEFAULT_CHAT_MODEL):
         """Initialize the strategy with an OpenAI client for API calls."""
         self.model = model
         self.openai_client = openai_client
@@ -203,18 +204,18 @@ Important entities to preserve:
 Please create a concise summary that preserves these entities and their relationships."""
 
             # Call OpenAI API
-            response = await self.openai_client.chat.completions.create(
-                model=self.model,
+            response_text = await as_llm_client(self.openai_client).chat(
                 messages=[
                     {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_prompt}
                 ],
-                response_format={ "type": "json_object" }
+                model=self.model,
+                json_mode=True,
             )
             
             # Parse the response
             try:
-                content = response.choices[0].message.content.strip()
+                content = response_text.strip()
                 if not content:
                     raise ValueError("Empty response from OpenAI")
                 

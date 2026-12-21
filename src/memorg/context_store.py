@@ -7,6 +7,7 @@ from memorg.models import (
     SearchScope, SearchResult, MatchType, Message, ParsedContent
 )
 from openai import AsyncOpenAI
+from memorg.llm import LLMClient, as_llm_client
 from memorg.model_config import DEFAULT_EMBEDDING_MODEL
 from memorg.storage.storage_adapter import StorageAdapter
 from memorg.vector_store.vector_store import VectorStore
@@ -25,7 +26,7 @@ class ContextStore:
         self,
         storage: StorageAdapter,
         vector_store: VectorStore,
-        openai_client: AsyncOpenAI,
+        openai_client: "LLMClient | AsyncOpenAI",
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
     ):
         """
@@ -207,11 +208,9 @@ class ContextStore:
         
         # Generate embeddings for messages
         combined_text = f"User: {user_message}\nSystem: {system_message}"
-        embedding_response = await self.openai_client.embeddings.create(
-            model=self.embedding_model,
-            input=combined_text
+        embedding = await as_llm_client(self.openai_client).embed(
+            combined_text, model=self.embedding_model
         )
-        embedding = embedding_response.data[0].embedding
         
         # Create message objects with embeddings
         user_msg = Message(

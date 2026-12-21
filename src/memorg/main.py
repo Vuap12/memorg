@@ -3,6 +3,7 @@ import asyncio
 import logging
 from datetime import datetime
 from openai import AsyncOpenAI
+from memorg.llm import LLMClient, as_llm_client
 
 from memorg.models import (
     Session, Conversation, Topic, Exchange,
@@ -42,11 +43,26 @@ class MemorgSystem:
         self,
         storage: StorageAdapter,  # Handles persistent storage of data
         vector_store: VectorStore,  # Manages vector embeddings for semantic search
-        openai_client: AsyncOpenAI,  # OpenAI client for AI operations
+        openai_client: "Optional[LLMClient | AsyncOpenAI]" = None,  # OpenAI SDK client (wrapped automatically)
         chat_model: str = DEFAULT_CHAT_MODEL,  # Model for summaries, entities, chat
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,  # Model for embeddings
         embedding_dim: Optional[int] = None,  # Expected embedding size; checked against the vector store
+        *,
+        llm_client: Optional[LLMClient] = None,  # Any provider implementing memorg.llm.LLMClient
     ):
+        """
+        Pass exactly one model client: ``openai_client`` (an ``AsyncOpenAI``
+        or compatible SDK client) or ``llm_client`` (any
+        :class:`memorg.llm.LLMClient`, e.g. a local model or another provider).
+        """
+        if openai_client is not None and llm_client is not None:
+            raise TypeError("pass either openai_client or llm_client, not both")
+        if openai_client is None and llm_client is None:
+            raise TypeError(
+                "MemorgSystem needs a model client: pass openai_client=AsyncOpenAI(...) "
+                "or llm_client=<memorg.llm.LLMClient implementation>"
+            )
+        openai_client = llm_client if llm_client is not None else openai_client
         store_dim = getattr(vector_store, "vector_dim", None)
         if embedding_dim is not None and store_dim is not None and store_dim != embedding_dim:
             raise ValueError(
@@ -59,8 +75,10 @@ class MemorgSystem:
         self.embedding_model = embedding_model
         self.embedding_dim = embedding_dim if embedding_dim is not None else store_dim
 
-        # Initialize OpenAI client for AI operations
+        # Model client for AI operations. ``openai_client`` keeps the object the
+        # caller passed; ``llm`` is the provider-neutral LLMClient view of it.
         self.openai_client = openai_client
+        self.llm: LLMClient = as_llm_client(openai_client)
         
         # Initialize context store which manages data persistence and retrieval
         self.context_store = ContextStore(

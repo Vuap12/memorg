@@ -3,6 +3,7 @@ from datetime import datetime
 import uuid
 import json
 from openai import AsyncOpenAI
+from memorg.llm import LLMClient, as_llm_client
 from memorg.model_config import DEFAULT_EMBEDDING_MODEL
 
 from memorg.memory.core import MemoryItem, MemoryType, MemoryScope, SearchResult, MemoryQuery, MemoryStore
@@ -17,7 +18,7 @@ class HierarchicalMemoryStore(MemoryStore):
         self,
         storage: StorageAdapter,
         vector_store: VectorStore,
-        openai_client: AsyncOpenAI,
+        openai_client: "LLMClient | AsyncOpenAI",
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
     ):
         self.storage = storage
@@ -214,11 +215,9 @@ class HierarchicalMemoryStore(MemoryStore):
         # If we have an embedding, do semantic search
         if query.text and self.openai_client:
             try:
-                embedding_response = await self.openai_client.embeddings.create(
-                    model=self.embedding_model,
-                    input=query.text
+                embedding = await as_llm_client(self.openai_client).embed(
+                    query.text, model=self.embedding_model
                 )
-                embedding = embedding_response.data[0].embedding
                 
                 # Search in vector store
                 vector_results = await self.vector_store.search_nearest(embedding, query.limit)

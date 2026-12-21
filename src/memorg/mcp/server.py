@@ -11,6 +11,7 @@ from fastmcp.resources import FileResource
 from openai import AsyncOpenAI
 from dotenv import load_dotenv
 
+from ..llm import LLMClient
 from ..main import MemorgSystem
 from ..storage.sqlite_storage import SQLiteStorageAdapter
 from ..vector_store.usearch_vector_store import USearchVectorStore
@@ -20,9 +21,14 @@ logger = logging.getLogger(__name__)
 class MemorgMCP:
     """MCP Server wrapper for the Memorg system."""
     
-    def __init__(self, db_path: str = "memorg.db"):
-        """Initialize the Memorg MCP server."""
+    def __init__(self, db_path: str = "memorg.db", llm_client: Optional[LLMClient] = None):
+        """Initialize the Memorg MCP server.
+
+        ``llm_client`` selects the model provider; when omitted an OpenAI
+        client configured from the environment is used.
+        """
         self.db_path = db_path
+        self.llm_client = llm_client
         self.mcp = FastMCP("memorg")
         self.system: Optional[MemorgSystem] = None
         self._setup_routes()
@@ -162,8 +168,8 @@ class MemorgMCP:
             storage = SQLiteStorageAdapter(self.db_path)
             vector_store = USearchVectorStore(self.db_path)
             
-            # Initialize OpenAI client
-            openai_client = AsyncOpenAI()
+            # Use the configured provider, or OpenAI from the environment
+            openai_client = self.llm_client if self.llm_client is not None else AsyncOpenAI()
             
             # Create system instance
             self.system = MemorgSystem(storage, vector_store, openai_client)

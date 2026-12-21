@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime
 import re
 from openai import AsyncOpenAI
+from memorg.llm import LLMClient, as_llm_client
 from memorg.model_config import DEFAULT_CHAT_MODEL, encoding_for_model
 from memorg.models import Exchange, Topic, Conversation, Entity
 import json
@@ -62,7 +63,7 @@ class ProgressiveSummarization(SummarizationStrategy):
     and their relationships while eliminating redundancy. It's designed to handle multiple
     pieces of content and combine them into a single, cohesive narrative.
     """
-    def __init__(self, openai_client: AsyncOpenAI, model: str = DEFAULT_CHAT_MODEL):
+    def __init__(self, openai_client: "LLMClient | AsyncOpenAI", model: str = DEFAULT_CHAT_MODEL):
         self.openai_client = openai_client
         self.model = model
         self.encoding = encoding_for_model(model)
@@ -167,15 +168,15 @@ Important entities to preserve:
 
 Please create a coherent summary that preserves these entities and their relationships."""
 
-        response = await self.openai_client.chat.completions.create(
-            model=self.model,
+        response_text = await as_llm_client(self.openai_client).chat(
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt}
-            ]
+            ],
+            model=self.model,
         )
         
-        return response.choices[0].message.content.strip()
+        return response_text.strip()
 
     async def _combine_summaries(self, summaries: List[str], entities: List[Entity]) -> str:
         """Combine multiple chunk summaries into a single coherent summary."""
@@ -196,15 +197,15 @@ Important entities to preserve:
 
 Please create a coherent final summary that preserves these entities and their relationships."""
 
-        response = await self.openai_client.chat.completions.create(
-            model=self.model,
+        response_text = await as_llm_client(self.openai_client).chat(
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt}
-            ]
+            ],
+            model=self.model,
         )
         
-        return response.choices[0].message.content.strip()
+        return response_text.strip()
 
 class TokenOptimizer(TokenOptimizationStrategy):
     """Implements token optimization using OpenAI's GPT models.
@@ -214,7 +215,7 @@ class TokenOptimizer(TokenOptimizationStrategy):
     """
     def __init__(
         self,
-        openai_client: AsyncOpenAI,
+        openai_client: "LLMClient | AsyncOpenAI",
         max_tokens: int = 4096,
         model: str = DEFAULT_CHAT_MODEL,
     ):
@@ -254,15 +255,15 @@ class TokenOptimizer(TokenOptimizationStrategy):
 Text to optimize:
 {content}"""
 
-        response = await self.openai_client.chat.completions.create(
-            model=self.model,
+        response_text = await as_llm_client(self.openai_client).chat(
             messages=[
                 {"role": "system", "content": "You are a helpful assistant that creates concise versions of text while preserving key information."},
                 {"role": "user", "content": prompt}
             ],
+            model=self.model,
         )
         
-        optimized_content = response.choices[0].message.content
+        optimized_content = response_text
         optimized_tokens = len(self.encoding.encode(optimized_content))
         
         return OptimizedContext(

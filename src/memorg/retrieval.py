@@ -4,6 +4,7 @@ from datetime import datetime
 import math
 from memorg.models import Exchange, Topic, Conversation, Entity, SearchResult, MatchType
 from openai import AsyncOpenAI
+from memorg.llm import LLMClient, as_llm_client
 from memorg.model_config import (
     DEFAULT_CHAT_MODEL,
     DEFAULT_EMBEDDING_MODEL,
@@ -63,7 +64,7 @@ class SimpleQueryProcessor(QueryProcessor):
     """
     def __init__(
         self,
-        openai_client: AsyncOpenAI,
+        openai_client: "LLMClient | AsyncOpenAI",
         model: str = DEFAULT_CHAT_MODEL,
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
     ):
@@ -94,11 +95,9 @@ class SimpleQueryProcessor(QueryProcessor):
         
         # Generate semantic embedding for the query
         logger.debug("Generating semantic embedding")
-        embedding_response = await self.openai_client.embeddings.create(
-            model=self.embedding_model,
-            input=raw_query
+        semantic_embedding = await as_llm_client(self.openai_client).embed(
+            raw_query, model=self.embedding_model
         )
-        semantic_embedding = embedding_response.data[0].embedding
         
         # Extract key terms from the query
         words = raw_query.lower().split()
@@ -107,8 +106,7 @@ class SimpleQueryProcessor(QueryProcessor):
         
         # Use OpenAI to extract entities
         logger.debug("Extracting entities from query")
-        response = await self.openai_client.chat.completions.create(
-            model=self.model,
+        response_text = await as_llm_client(self.openai_client).chat(
             messages=[
                 {
                     "role": "system",
@@ -123,11 +121,12 @@ class SimpleQueryProcessor(QueryProcessor):
                 },
                 {"role": "user", "content": raw_query}
             ],
-            response_format={ "type": "json_object" }
+            model=self.model,
+            json_mode=True,
         )
         
         try:
-            content = response.choices[0].message.content.strip()
+            content = response_text.strip()
             if not content:
                 logger.warning("Empty response from OpenAI for entity extraction")
                 entities = []

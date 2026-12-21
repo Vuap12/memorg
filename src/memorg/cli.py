@@ -11,6 +11,7 @@ from rich.table import Table
 import json
 import logging
 
+from memorg.llm import LLMClient
 from memorg._env import db_path_from_env, log_level_from_env
 from memorg.main import MemorgSystem
 from memorg.models import SearchScope
@@ -22,9 +23,15 @@ from dotenv import load_dotenv
 logger = logging.getLogger(__name__)
 
 class MemorgCLI:
-    def __init__(self, api_key: str, db_path: str = "memorg.db"):
+    def __init__(
+        self,
+        api_key: Optional[str],
+        db_path: str = "memorg.db",
+        llm_client: Optional[LLMClient] = None,
+    ):
         self.console = Console()
-        self.client = AsyncOpenAI(api_key=api_key)
+        # Use the given provider, or fall back to OpenAI with the API key.
+        self.client = llm_client if llm_client is not None else AsyncOpenAI(api_key=api_key)
         self.system = MemorgSystem(
             storage=SQLiteStorageAdapter(db_path),
             vector_store=USearchVectorStore(db_path),
@@ -165,13 +172,9 @@ class MemorgCLI:
             messages.append({"role": "user", "content": message})
               
             # Get response from OpenAI
-            response = await self.client.chat.completions.create(
-                model=self.system.chat_model,
-                messages=messages
-            )
-            
-            # Get the response content
-            content = response.choices[0].message.content.strip()
+            content = (
+                await self.system.llm.chat(messages, model=self.system.chat_model)
+            ).strip()
             if not content:
                 raise ValueError("Empty response from OpenAI")
             

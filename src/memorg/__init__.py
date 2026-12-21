@@ -2,6 +2,7 @@
 
 import importlib.metadata as _metadata
 
+from .llm import LLMClient, OpenAIClient
 from .main import MemorgSystem
 from .models import Session, Conversation, Topic, Exchange, Entity
 from .context_store import ContextStore
@@ -11,6 +12,8 @@ from .window_optimizer import ContextWindowOptimizer
 
 __all__ = [
     "MemorgSystem",
+    "LLMClient",
+    "OpenAIClient",
     "Session", 
     "Conversation",
     "Topic",

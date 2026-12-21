@@ -2,6 +2,7 @@ from typing import List, Dict, Any, Optional
 from datetime import datetime
 import uuid
 from openai import AsyncOpenAI
+from memorg.llm import LLMClient, as_llm_client
 from memorg.model_config import DEFAULT_CHAT_MODEL, DEFAULT_EMBEDDING_MODEL
 
 from memorg.memory.core import MemoryItem, MemoryType, MemoryScope, MemoryQuery, SearchResult, MemoryManager
@@ -16,7 +17,7 @@ class GenericMemoryManager(MemoryManager):
     def __init__(
         self,
         memory_store: HierarchicalMemoryStore,
-        openai_client: AsyncOpenAI,
+        openai_client: "LLMClient | AsyncOpenAI",
         chat_model: str = DEFAULT_CHAT_MODEL,
         embedding_model: str = DEFAULT_EMBEDDING_MODEL,
     ):
@@ -71,11 +72,9 @@ class GenericMemoryManager(MemoryManager):
         # Generate embedding if we have content and OpenAI client
         if content and self.openai_client:
             try:
-                embedding_response = await self.openai_client.embeddings.create(
-                    model=self.embedding_model,
-                    input=content
+                item.embedding = await as_llm_client(self.openai_client).embed(
+                    content, model=self.embedding_model
                 )
-                item.embedding = embedding_response.data[0].embedding
             except Exception as e:
                 # If embedding fails, we'll proceed without it
                 pass

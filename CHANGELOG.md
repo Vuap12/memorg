@@ -11,6 +11,12 @@ and this project follows the [versioning policy](#versioning) below.
 - Project docs: CONTRIBUTING, SECURITY, `AGENTS.md` and an expanded
   documentation site (`documentation/`, MkDocs), with a link to the
   public roadmap board from CONTRIBUTING.
+- `memorg.llm.LLMClient`, a provider interface with `embed()` and
+  `chat()`, and `OpenAIClient`, its OpenAI implementation. Pass any
+  implementation as `MemorgSystem(..., llm_client=...)` (also
+  `MemorgCLI(..., llm_client=...)` and `MemorgMCP(..., llm_client=...)`)
+  to use a local model or another provider. Passing an `AsyncOpenAI`
+  client as `openai_client` works as before (#35).
 
 ### Changed
 - Importing `memorg` no longer configures logging, loads a `.env` file,

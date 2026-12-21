@@ -24,6 +24,44 @@ async def build_system() -> MemorgSystem:
 
 `SQLiteStorageAdapter` initializes four tables (`sessions`, `conversations`, `topics`, `exchanges`) plus FTS5 mirrors and update triggers on first construction. `USearchVectorStore` creates or restores `memorg.usearch` next to the SQLite file.
 
+## Using another model provider
+
+memorg needs two things from a model: embeddings and chat completions.
+`memorg.llm.LLMClient` is that interface, and `OpenAIClient` is the built-in
+implementation. Passing `openai_client=AsyncOpenAI(...)` wraps it in
+`OpenAIClient` for you. Any client with the same SDK shape (for example
+`AsyncAzureOpenAI`, or `AsyncOpenAI(base_url=...)` pointed at an
+OpenAI-compatible server) works this way too.
+
+For any other provider, implement the two methods and pass the object as
+`llm_client`:
+
+```python
+from memorg import MemorgSystem
+from memorg.llm import LLMClient
+
+class MyProvider(LLMClient):
+    async def embed(self, text: str, *, model: str) -> list[float]:
+        ...  # return a vector of the vector store's vector_dim
+
+    async def chat(self, messages, *, model: str, json_mode: bool = False) -> str:
+        ...  # return the reply text; return a JSON object when json_mode is True
+
+system = MemorgSystem(
+    storage=SQLiteStorageAdapter("memorg.db"),
+    vector_store=USearchVectorStore("memorg.db", vector_dim=768),
+    llm_client=MyProvider(),
+    chat_model="my-chat-model",
+    embedding_model="my-embedding-model",
+)
+```
+
+Pass exactly one of `openai_client` and `llm_client`. `MemorgCLI` and
+`MemorgMCP` take the same `llm_client` argument. The `model` names you set
+on `MemorgSystem` are passed through to your provider unchanged. memorg still
+counts tokens with `tiktoken`, so counts are approximate for models with a
+different tokenizer.
+
 ## Sessions, Conversations, Topics, Exchanges
 
 The hierarchy is `Session > Conversation > Topic > Exchange`. Each level has a UUID, timestamps, an embedding (where applicable), and a `metadata` dict.
