@@ -203,7 +203,7 @@ poetry run pytest
 
 ## Contributing
 
-PRs welcome. Please open an issue first for major changes.
+New here? Pick a [good first issue](https://github.com/neul-labs/memorg/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22) (each has a "Done when" checklist), comment to claim it, and read [CONTRIBUTING.md](CONTRIBUTING.md). Questions go to [Discussions](https://github.com/neul-labs/memorg/discussions). For major changes, open an issue first.
 
 ## License
 

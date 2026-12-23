@@ -6,7 +6,7 @@ memorg is an external memory layer for LLM applications: it stores sessions, con
 
 ## Commands
 
-The project uses [Poetry](https://python-poetry.org/) (see `pyproject.toml`). There is no CI that runs tests yet (#2), so run them yourself.
+The project uses [Poetry](https://python-poetry.org/) (see `pyproject.toml`). CI (`.github/workflows/ci.yml`) runs `poetry run pytest` on Python 3.11 and 3.12; run it locally before you push.
 
 ```bash
 poetry install                 # install with dev dependencies

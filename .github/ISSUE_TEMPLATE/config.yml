@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Question or idea
+    url: https://github.com/neul-labs/memorg/discussions
+    about: Ask questions and discuss ideas in Discussions.
+  - name: Security vulnerability
+    url: https://github.com/neul-labs/memorg/security/advisories/new
+    about: Report vulnerabilities privately, not in a public issue.
+  - name: Good first issues
+    url: https://github.com/neul-labs/memorg/issues?q=is%3Aopen+is%3Aissue+label%3A%22good+first+issue%22
+    about: Small, self-contained issues with "Done when" criteria. Comment to claim one.
