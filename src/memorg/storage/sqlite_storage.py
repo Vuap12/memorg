@@ -1,10 +1,13 @@
 import sqlite3
 import json
+import logging
 from typing import Dict, Any, List, Optional
 import aiosqlite
 from datetime import datetime, timezone
 from .storage_adapter import StorageAdapter
 from ..models import Session, Conversation, Topic, Exchange, Entity, SearchResult, Message, ParsedContent
+
+logger = logging.getLogger(__name__)
 
 class DateTimeEncoder(json.JSONEncoder):
     def default(self, obj):
@@ -197,7 +200,7 @@ class SQLiteStorageAdapter(StorageAdapter):
                 
                 return stats
         except Exception as e:
-            logger.error(f"Error getting storage stats: {e}")
+            logger.error("Error getting storage stats: %s", e)
             return {
                 "active_items": 0,
                 "compressed_items": 0

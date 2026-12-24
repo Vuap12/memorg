@@ -2,6 +2,8 @@ import pytest
 import asyncio
 import os
 import tempfile
+import logging
+import sqlite3
 from unittest.mock import Mock, AsyncMock
 from memorg.storage.sqlite_storage import SQLiteStorageAdapter
 from memorg.models import Session, Conversation, Topic, Exchange, Entity, SearchResult, Message, ParsedContent
@@ -121,3 +123,15 @@ class TestSQLiteStorage:
         assert isinstance(stats, dict)
         assert "active_items" in stats
         assert "compressed_items" in stats
+
+    @pytest.mark.asyncio
+    async def test_get_stats_failure_returns_fallback_and_logs(self, storage_adapter, temp_db_path, caplog):
+        """A storage error returns the fallback stats instead of raising."""
+        with sqlite3.connect(temp_db_path) as conn:
+            conn.execute("DROP TABLE exchanges")
+
+        with caplog.at_level(logging.ERROR, logger="memorg.storage.sqlite_storage"):
+            stats = await storage_adapter.get_stats()
+
+        assert stats == {"active_items": 0, "compressed_items": 0}
+        assert "Error getting storage stats" in caplog.text
