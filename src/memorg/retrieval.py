@@ -91,7 +91,8 @@ class SimpleQueryProcessor(QueryProcessor):
         Returns:
             ProcessedQuery object containing all enriched query components
         """
-        logger.info(f"Processing query: {raw_query}")
+        logger.info("Processing query")
+        logger.debug("Processing query: %s", raw_query)
         
         # Generate semantic embedding for the query
         logger.debug("Generating semantic embedding")
@@ -432,7 +433,8 @@ class RetrievalSystem:
         Returns:
             ProcessedQuery: The enriched query object
         """
-        logger.info(f"Processing query: {raw_query}")
+        logger.info("Processing query")
+        logger.debug("Processing query: %s", raw_query)
         return await self.query_processor.process(raw_query, context)
 
     def score_relevance(self, item: Any, query: ProcessedQuery, context: Dict[str, Any]) -> float:

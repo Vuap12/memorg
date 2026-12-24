@@ -1,3 +1,5 @@
+import logging
+
 import pytest
 import asyncio
 from unittest.mock import Mock, AsyncMock
@@ -131,6 +133,42 @@ class TestMemorgSystem:
         # Check the result
         assert isinstance(results, list)
     
+    @pytest.mark.asyncio
+    async def test_info_logs_do_not_contain_user_id_or_query(
+        self, memorg_system, caplog
+    ):
+        mock_embedding_response = Mock()
+        mock_embedding_response.data = [Mock()]
+        mock_embedding_response.data[0].embedding = [0.1] * 1536
+        memorg_system.openai_client.embeddings.create.return_value = (
+            mock_embedding_response
+        )
+        mock_entity_response = Mock()
+        mock_entity_response.choices = [Mock()]
+        mock_entity_response.choices[0].message.content = "[]"
+        memorg_system.openai_client.chat.completions.create.return_value = (
+            mock_entity_response
+        )
+
+        user_id = "user-secret-12345"
+        query = "where does the secret cat live"
+        with caplog.at_level(logging.INFO):
+            await memorg_system.create_session(user_id, {"max_tokens": 4096})
+            await memorg_system.search_context(query, SearchScope.ALL)
+            await memorg_system.context_store.search_by_keyword(
+                query, SearchScope.ALL
+            )
+
+        info_messages = [
+            record.getMessage()
+            for record in caplog.records
+            if record.levelno >= logging.INFO
+        ]
+        assert info_messages  # the calls above do log at INFO
+        for message in info_messages:
+            assert user_id not in message
+            assert query not in message
+
     @pytest.mark.asyncio
     async def test_optimize_context(self, memorg_system):
         """Test optimizing context."""

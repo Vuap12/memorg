@@ -161,3 +161,8 @@ See [memorg-mcp options](../reference/cli.md#memorg-mcp) for the full list.
 Override before importing `memorg.main` to use your own configuration (for example, in a larger application that already configures logging).
 
 The MCP server CLI also accepts `--log-level {DEBUG,INFO,WARNING,ERROR,CRITICAL}`.
+
+User ids and query text are not logged at `INFO` level. `DEBUG` logs may
+contain user content (ids, queries and retrieved context), so treat debug
+log files as personal data and do not enable `DEBUG` in production unless
+you need it.

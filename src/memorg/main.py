@@ -132,7 +132,8 @@ class MemorgSystem:
         Creates a new session for a user with specified configuration.
         A session represents a user's interaction period with the system.
         """
-        logger.info("Creating new session for user_id=%s", user_id)
+        logger.info("Creating new session")
+        logger.debug("Creating new session for user_id=%s", user_id)
         try:
             session = await self.context_store.create_session(user_id, config)
             logger.info("Successfully created session with id=%s", session.id)
@@ -200,8 +201,9 @@ class MemorgSystem:
         Searches the context using both semantic and keyword-based approaches.
         Combines vector search with traditional keyword search for comprehensive results.
         """
-        logger.info("Searching context with query='%s', scope=%s, max_results=%d", 
-                   query, scope, max_results)
+        logger.info("Searching context with scope=%s, max_results=%d",
+                    scope, max_results)
+        logger.debug("Searching context with query=%s", query)
         try:
             # Process the query for both semantic and keyword search
             processed_query = await self.retrieval_system.process_query(query, {})

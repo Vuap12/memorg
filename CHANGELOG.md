@@ -40,6 +40,12 @@ and this project follows the [versioning policy](#versioning) below.
 - `memorg.mcp.server.memorg_mcp` is now created on first access instead
   of at import time (#3, #8).
 
+### Security
+- User ids and query text are no longer logged at `INFO` level
+  (`create_session`, keyword search, query processing and
+  `search_context`); they are available at `DEBUG` only. See the
+  logging note in the configuration docs (#68).
+
 ### Fixed
 - Package now installs as `memorg` instead of a top-level `app`
   package, so `import memorg` works. The `memorg-mcp` command is now

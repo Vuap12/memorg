@@ -104,7 +104,8 @@ class MemorgCLI:
                 # Search for relevant context before processing the exchange
                 search_results = await self.system.search_context(user_input)
                 context = self.build_context_from_results(search_results)
-                logger.info(f"Found relevant context for query: {user_input}\nContext:\n{context}")
+                logger.info("Found relevant context for query (%d chars)", len(context))
+                logger.debug("Query: %s\nContext:\n%s", user_input, context)
 
                 # Get AI response with context
                 response = await self.get_ai_response(user_input, search_results if search_results else None)
