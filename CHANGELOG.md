@@ -52,6 +52,13 @@ and this project follows the [versioning policy](#versioning) below.
   a source checkout that is not installed, it falls back to `"0.0.0"`
   (#5, #9).
 
+### Security
+- `HierarchicalMemoryStore.delete()` now also removes the item's vector
+  and the full text stored with it in the vector metadata (via
+  `purge_vectors`, falling back to `delete_vector`), instead of leaving
+  both in the SQLite file and the USearch index after the item itself
+  was deleted (#48).
+
 ## [0.1.2] - 2025-08-22
 
 ### Fixed

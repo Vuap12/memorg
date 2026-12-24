@@ -200,11 +200,24 @@ class HierarchicalMemoryStore(MemoryStore):
         return await self.store(item) is not None
     
     async def delete(self, item_id: str) -> bool:
-        """Delete a memory item."""
+        """Delete a memory item, including its vector and stored text.
+
+        The storage row goes first, then the item's entry in the vector
+        store: ``purge_vectors`` hard-deletes the embedding and the full
+        text kept in the vector metadata and rebuilds the index, the same
+        guarantee ``RetentionManager`` gives for ``forget_*``. Vector stores
+        without ``purge_vectors`` fall back to ``delete_vector``, which may
+        only soft-delete. Returns False when no collection holds the item.
+        """
         # Delete from the collection that holds the item, if any
         for collection in ["sessions", "conversations", "topics", "exchanges", "custom_memory"]:
             if await self.storage.read(collection, item_id) is not None:
                 await self.storage.delete(collection, item_id)
+                purge = getattr(self.vector_store, "purge_vectors", None)
+                if purge is not None:
+                    await purge([item_id])
+                else:
+                    await self.vector_store.delete_vector(item_id)
                 return True
         return False
     

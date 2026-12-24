@@ -1,5 +1,6 @@
 """Tests for memorg.memory.store.HierarchicalMemoryStore against a temporary SQLite file."""
 
+import sqlite3
 from datetime import datetime
 from unittest.mock import AsyncMock
 
@@ -8,6 +9,7 @@ import pytest
 from memorg.memory.core import MemoryItem, MemoryQuery, MemoryScope, MemoryType
 from memorg.memory.store import HierarchicalMemoryStore
 from memorg.storage.sqlite_storage import SQLiteStorageAdapter
+from memorg.vector_store.usearch_vector_store import USearchVectorStore
 
 _NOW = datetime(2026, 1, 2, 3, 4, 5)
 
@@ -87,6 +89,29 @@ async def test_delete(store):
     assert await store.retrieve("d-1") is not None
     assert await store.delete("t-1") is False
     assert await store.delete("missing") is False
+
+
+async def test_delete_removes_vector_and_stored_text(tmp_path):
+    db_path = str(tmp_path / "memorg.db")
+    vector_store = USearchVectorStore(db_path, vector_dim=4)
+    real_store = HierarchicalMemoryStore(
+        SQLiteStorageAdapter(db_path), vector_store, openai_client=None
+    )
+    embedding = [1.0, 0.0, 0.0, 0.0]
+    await real_store.store(_item(
+        "ex-1", MemoryType.EXCHANGE, "secret text", embedding=embedding,
+    ))
+    assert [r["id"] for r in await vector_store.search_nearest(embedding, 5)] == ["ex-1"]
+
+    assert await real_store.delete("ex-1") is True
+
+    assert await real_store.retrieve("ex-1") is None
+    with sqlite3.connect(db_path) as conn:
+        count = conn.execute(
+            "SELECT COUNT(*) FROM vector_metadata WHERE string_id = ?", ("ex-1",)
+        ).fetchone()[0]
+    assert count == 0
+    assert await vector_store.search_nearest(embedding, 5) == []
 
 
 async def test_parent_and_children(store):
