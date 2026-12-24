@@ -1,6 +1,7 @@
 """Tests for memorg.memory.store.HierarchicalMemoryStore against a temporary SQLite file."""
 
 from datetime import datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -117,3 +118,36 @@ async def test_keyword_search_finds_content(store):
     results = await store.search(MemoryQuery(text="budget", scope=MemoryScope.GLOBAL))
 
     assert [(r.item.id, r.match_type) for r in results] == [("t-1", "keyword")]
+
+
+def _enable_semantic_search(store, vector_results):
+    client = AsyncMock()
+    client.embeddings.create = AsyncMock(
+        return_value=SimpleNamespace(data=[SimpleNamespace(embedding=[0.1, 0.2])])
+    )
+    store.openai_client = client
+    store.vector_store.search_nearest = AsyncMock(return_value=vector_results)
+
+
+async def test_semantic_hits_are_filtered(store):
+    await store.store(_item("t-keep", MemoryType.TOPIC, "budget review", metadata={"source": "keep"}))
+    await store.store(_item("t-drop", MemoryType.TOPIC, "budget review", metadata={"source": "drop"}))
+    _enable_semantic_search(store, [
+        {"id": "t-keep", "score": 0.9},
+        {"id": "t-drop", "score": 0.8},
+    ])
+
+    results = await store.search(MemoryQuery(
+        text="budget", scope=MemoryScope.GLOBAL, filters={"source": "keep"},
+    ))
+
+    assert [r.item.id for r in results] == ["t-keep"]
+
+
+async def test_item_matched_semantically_and_by_keyword_appears_once(store):
+    await store.store(_item("t-1", MemoryType.TOPIC, "quarterly budget review"))
+    _enable_semantic_search(store, [{"id": "t-1", "score": 0.9}])
+
+    results = await store.search(MemoryQuery(text="budget", scope=MemoryScope.GLOBAL))
+
+    assert [(r.item.id, r.match_type, r.score) for r in results] == [("t-1", "semantic", 0.9)]

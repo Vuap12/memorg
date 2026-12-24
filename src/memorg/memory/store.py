@@ -209,9 +209,22 @@ class HierarchicalMemoryStore(MemoryStore):
         return False
     
     async def search(self, query: MemoryQuery) -> List[SearchResult]:
-        """Search for memory items based on a query."""
+        """Search for memory items based on a query.
+
+        Semantic and keyword hits both have to match ``query.filters``, and an
+        item found by both searches is returned once, with the higher score.
+        """
         results = []
-        
+        index_by_id = {}
+
+        def add_result(result: SearchResult) -> None:
+            index = index_by_id.get(result.item.id)
+            if index is None:
+                index_by_id[result.item.id] = len(results)
+                results.append(result)
+            elif result.score > results[index].score:
+                results[index] = result
+
         # If we have an embedding, do semantic search
         if query.text and self.openai_client:
             try:
@@ -225,8 +238,8 @@ class HierarchicalMemoryStore(MemoryStore):
                 for result in vector_results:
                     item_id = result["id"]
                     item = await self.retrieve(item_id)
-                    if item:
-                        results.append(SearchResult(
+                    if item and self._matches_filters(item, query.filters):
+                        add_result(SearchResult(
                             item=item,
                             score=result["score"],
                             match_type="semantic"
@@ -245,7 +258,7 @@ class HierarchicalMemoryStore(MemoryStore):
                         item = self._convert_to_memory_item(item_data, collection)
                         # Check if this item matches our filters
                         if self._matches_filters(item, query.filters):
-                            results.append(SearchResult(
+                            add_result(SearchResult(
                                 item=item,
                                 score=0.5,  # Default score for keyword matches
                                 match_type="keyword"
