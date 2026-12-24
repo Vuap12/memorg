@@ -1,3 +1,5 @@
+import math
+
 import pytest
 import asyncio
 from unittest.mock import Mock, AsyncMock
@@ -31,6 +33,34 @@ class TestProgressiveSummarization:
         # Should return a list of chunks
         assert isinstance(chunks, list)
         assert len(chunks) > 0
+
+    def test_chunk_content_round_trips(self, summarization_strategy):
+        content = "The quick brown fox jumps over the lazy dog. " * 40
+        token_count = len(summarization_strategy.encoding.encode(content))
+        max_chunk_tokens = 37
+
+        chunks = summarization_strategy._chunk_content(
+            content, max_chunk_tokens=max_chunk_tokens
+        )
+
+        assert len(chunks) == math.ceil(token_count / max_chunk_tokens)
+        assert "".join(chunks) == content
+
+    @pytest.mark.asyncio
+    async def test_summarize_metadata_has_no_made_up_values(
+        self, summarization_strategy, mock_openai_client
+    ):
+        mock_response = Mock()
+        mock_response.choices = [Mock()]
+        mock_response.choices[0].message.content = "A summary"
+        mock_openai_client.chat.completions.create.return_value = mock_response
+
+        result = await summarization_strategy.summarize("Short content", [])
+
+        assert "temperature" not in result.metadata
+        assert "compression_level" not in result.metadata
+        assert result.metadata["model"] == summarization_strategy.model
+        assert result.metadata["chunks_processed"] == 1
 
 class TestTokenOptimizer:
     """Test the TokenOptimizer implementation."""

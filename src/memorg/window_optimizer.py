@@ -72,23 +72,10 @@ class ProgressiveSummarization(SummarizationStrategy):
     def _chunk_content(self, content: str, max_chunk_tokens: int = 4000) -> List[str]:
         """Split content into manageable chunks."""
         tokens = self.encoding.encode(content)
-        chunks = []
-        current_chunk = []
-        current_length = 0
-        
-        for token in tokens:
-            if current_length + 1 > max_chunk_tokens:
-                chunks.append(self.encoding.decode(current_chunk))
-                current_chunk = [token]
-                current_length = 1
-            else:
-                current_chunk.append(token)
-                current_length += 1
-        
-        if current_chunk:
-            chunks.append(self.encoding.decode(current_chunk))
-        
-        return chunks
+        return [
+            self.encoding.decode(tokens[i:i + max_chunk_tokens])
+            for i in range(0, len(tokens), max_chunk_tokens)
+        ]
 
     async def summarize(self, content: str, entities: List[Entity]) -> SummarizedContent:
         """Summarizes content while preserving important entities and relationships."""
@@ -120,9 +107,7 @@ class ProgressiveSummarization(SummarizationStrategy):
                     preserved_entities=entities,
                     compression_ratio=len(combined_summary.split()) / len(content.split()) if len(content.split()) > 0 else 1.0,
                     metadata={
-                        "compression_level": 0.8,
                         "model": self.model,
-                        "temperature": 0.3,
                         "chunks_processed": len(chunks)
                     }
                 )
@@ -144,9 +129,8 @@ class ProgressiveSummarization(SummarizationStrategy):
                 preserved_entities=entities,
                 compression_ratio=len(chunk_summaries[0].split()) / len(content.split()) if len(content.split()) > 0 else 1.0,
                 metadata={
-                    "compression_level": 0.8,
                     "model": self.model,
-                    "temperature": 0.3
+                    "chunks_processed": len(chunks)
                 }
             )
 
