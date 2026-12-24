@@ -222,3 +222,30 @@ class TestRetrievalSystem:
         assert "pagination" in result
         assert "metadata" in result
         assert isinstance(result["results"], list)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("max_results,expected", [(25, 25), (3, 3)])
+    async def test_rank_results_respects_max_results(self, retrieval_system, max_results, expected):
+        """max_results caps the page: 30 items, max 25 -> 25; max 3 -> 3."""
+        items = []
+        for i in range(30):
+            item = Mock()
+            item.importance_score = i / 100
+            item.id = f"item-{i}"
+            del item.view_count
+            del item.favorite_count
+            items.append(item)
+
+        query = ProcessedQuery(
+            original_query="test query",
+            expanded_terms=["test", "query"],
+            entities=[]
+        )
+
+        result = await retrieval_system.rank_results(
+            items, query, {}, max_results=max_results
+        )
+
+        assert len(result["results"]) == expected
+        assert result["pagination"]["items_per_page"] == expected
+        assert result["pagination"]["total_items"] == 30

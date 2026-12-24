@@ -460,7 +460,7 @@ class RetrievalSystem:
         context: Dict[str, Any],
         max_results: int = 10,
         page: int = 1,
-        items_per_page: int = 10
+        items_per_page: Optional[int] = None
     ) -> Dict[str, Any]:
         """
         Rank and paginate search results.
@@ -479,7 +479,9 @@ class RetrievalSystem:
             context: Additional context for ranking
             max_results: Maximum number of results to return
             page: Current page number
-            items_per_page: Number of items per page
+            items_per_page: Number of items per page; defaults to
+                ``max_results`` and is capped at ``max_results``, so a
+                page never returns more than ``max_results`` results
             
         Returns:
             Dict containing:
@@ -487,7 +489,15 @@ class RetrievalSystem:
             - pagination: Pagination metadata
             - metadata: Query processing metadata
         """
-        logger.info(f"Ranking {len(items)} items with page={page}, items_per_page={items_per_page}")
+        # A page holds at most max_results results: without an explicit
+        # page size the caller asking for max_results gets that many, and
+        # an explicit page size larger than max_results is capped.
+        page = max(1, page)
+        page_size = max(0, min(
+            items_per_page if items_per_page is not None else max_results,
+            max_results,
+        ))
+        logger.info(f"Ranking {len(items)} items with page={page}, items_per_page={page_size}")
         
         # Process items in batches
         scored_items = []
@@ -505,9 +515,9 @@ class RetrievalSystem:
         
         # Calculate pagination
         total_items = len(sorted_items)
-        total_pages = math.ceil(total_items / items_per_page)
-        start_idx = (page - 1) * items_per_page
-        end_idx = min(start_idx + items_per_page, total_items)
+        total_pages = math.ceil(total_items / page_size) if page_size else 0
+        start_idx = (page - 1) * page_size
+        end_idx = min(start_idx + page_size, total_items)
         
         logger.debug(f"Pagination: page {page}/{total_pages}, items {start_idx}-{end_idx} of {total_items}")
         
@@ -528,7 +538,7 @@ class RetrievalSystem:
                 "current_page": page,
                 "total_pages": total_pages,
                 "total_items": total_items,
-                "items_per_page": items_per_page
+                "items_per_page": page_size
             },
             "metadata": {
                 "query_terms": query.expanded_terms,
