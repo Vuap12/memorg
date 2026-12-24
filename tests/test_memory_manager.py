@@ -1,5 +1,6 @@
 """Tests for memorg.memory.manager.GenericMemoryManager, with the OpenAI client mocked."""
 
+import logging
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
@@ -63,6 +64,19 @@ async def test_create_item_without_embedding_when_it_fails(manager, openai_clien
     item = await manager.create_item("text", MemoryType.TOPIC)
     assert item.embedding is None
     assert (await manager.memory_store.retrieve(item.id)).content == "text"
+
+
+async def test_create_item_logs_warning_when_embedding_fails(manager, openai_client, caplog):
+    openai_client.embeddings.create.side_effect = RuntimeError("bad api key")
+
+    with caplog.at_level(logging.WARNING, logger="memorg.memory.manager"):
+        item = await manager.create_item("text", MemoryType.TOPIC)
+
+    assert item.embedding is None
+    assert any(
+        record.levelno == logging.WARNING and "bad api key" in record.getMessage()
+        for record in caplog.records
+    )
 
 
 async def test_update_importance(manager):

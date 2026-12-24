@@ -1,5 +1,6 @@
 from typing import List, Dict, Any, Optional
 from datetime import datetime
+import logging
 import uuid
 import json
 from openai import AsyncOpenAI
@@ -10,6 +11,8 @@ from memorg.memory.core import MemoryItem, MemoryType, MemoryScope, SearchResult
 from memorg.storage.storage_adapter import StorageAdapter
 from memorg.vector_store.vector_store import VectorStore
 from memorg.models import Session, Conversation, Topic, Exchange, Message, ParsedContent, Entity, EntityType
+
+logger = logging.getLogger(__name__)
 
 class HierarchicalMemoryStore(MemoryStore):
     """Implementation of MemoryStore using the existing hierarchical storage system."""
@@ -233,7 +236,7 @@ class HierarchicalMemoryStore(MemoryStore):
                         ))
             except Exception as e:
                 # Fallback to keyword search if semantic search fails
-                pass
+                logger.warning("Semantic search failed, falling back to keyword search: %s", e)
         
         # If we don't have enough results or semantic search failed, do keyword search
         if len(results) < query.limit:
@@ -250,7 +253,8 @@ class HierarchicalMemoryStore(MemoryStore):
                                 score=0.5,  # Default score for keyword matches
                                 match_type="keyword"
                             ))
-                except:
+                except Exception as e:
+                    logger.warning("Keyword search failed for collection %s: %s", collection, e)
                     continue
         
         # Sort by score and limit results

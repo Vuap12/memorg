@@ -1,5 +1,6 @@
 """Tests for memorg.memory.store.HierarchicalMemoryStore against a temporary SQLite file."""
 
+import logging
 from datetime import datetime
 from unittest.mock import AsyncMock
 
@@ -117,3 +118,20 @@ async def test_keyword_search_finds_content(store):
     results = await store.search(MemoryQuery(text="budget", scope=MemoryScope.GLOBAL))
 
     assert [(r.item.id, r.match_type) for r in results] == [("t-1", "keyword")]
+
+
+async def test_search_logs_warning_when_embedding_fails(store, caplog):
+    await store.store(_item("t-1", MemoryType.TOPIC, "quarterly budget review"))
+    client = AsyncMock()
+    client.embeddings.create = AsyncMock(side_effect=RuntimeError("bad api key"))
+    store.openai_client = client
+
+    with caplog.at_level(logging.WARNING, logger="memorg.memory.store"):
+        results = await store.search(MemoryQuery(text="budget", scope=MemoryScope.GLOBAL))
+
+    # The keyword fallback still answers, and the failure is no longer silent.
+    assert [(r.item.id, r.match_type) for r in results] == [("t-1", "keyword")]
+    assert any(
+        record.levelno == logging.WARNING and "bad api key" in record.getMessage()
+        for record in caplog.records
+    )

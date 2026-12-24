@@ -1,5 +1,6 @@
 from typing import List, Dict, Any, Optional
 from datetime import datetime
+import logging
 import uuid
 from openai import AsyncOpenAI
 from memorg.llm import LLMClient, as_llm_client
@@ -10,6 +11,8 @@ from memorg.memory.store import HierarchicalMemoryStore
 from memorg.context_manager import ContextManager, RecencyWeightedStrategy, ExtractiveSummarization, WorkingMemory
 from memorg.retrieval import RetrievalSystem, SimpleQueryProcessor, MultiFactorScorer
 from memorg.window_optimizer import ContextWindowOptimizer, ProgressiveSummarization, TokenOptimizer
+
+logger = logging.getLogger(__name__)
 
 class GenericMemoryManager(MemoryManager):
     """Generic memory manager that provides high-level memory operations."""
@@ -76,8 +79,9 @@ class GenericMemoryManager(MemoryManager):
                     content, model=self.embedding_model
                 )
             except Exception as e:
-                # If embedding fails, we'll proceed without it
-                pass
+                # If embedding fails, we'll proceed without it, but say so:
+                # the item will not be findable by semantic search.
+                logger.warning("Failed to generate embedding for new item, storing without one: %s", e)
         
         # Store the item
         await self.memory_store.store(item)
