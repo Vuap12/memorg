@@ -41,6 +41,11 @@ and this project follows the [versioning policy](#versioning) below.
   of at import time (#3, #8).
 
 ### Fixed
+- The MCP `search_context` tool returned `str()` of the whole stored
+  record (embeddings included) because result entities are dicts, not
+  objects. It now returns readable text (message text, or title/summary)
+  plus the entity `id` and `entity_type`, and never includes embeddings
+  (#59).
 - Package now installs as `memorg` instead of a top-level `app`
   package, so `import memorg` works. The `memorg-mcp` command is now
   included in the published package. Sources are built from

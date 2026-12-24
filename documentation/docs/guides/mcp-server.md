@@ -135,7 +135,7 @@ Run the hybrid context search.
 {
   "query": "search terms",
   "results": [
-    {"score": 0.93, "content": "...", "type": "semantic"}
+    {"id": "<uuid>", "entity_type": "exchange", "score": 0.93, "content": "...", "type": "semantic"}
   ],
   "total_results": 1
 }

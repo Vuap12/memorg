@@ -118,11 +118,112 @@ async def test_search_context(server):
     assert result == {
         "query": "q",
         "results": [
-            {"score": 0.9, "content": "some text", "type": "semantic"},
-            {"score": 0.4, "content": "A topic", "type": "keyword"},
+            {
+                "id": None,
+                "entity_type": "unknown",
+                "score": 0.9,
+                "content": "some text",
+                "type": "semantic",
+            },
+            {
+                "id": None,
+                "entity_type": "unknown",
+                "score": 0.4,
+                "content": "A topic",
+                "type": "keyword",
+            },
         ],
         "total_results": 2,
     }
+
+
+async def test_search_context_returns_readable_text_for_dict_entities(server):
+    """search_context entities are dicts; never str() the stored record."""
+    server.system.search_context.return_value = [
+        SearchResult(
+            entity={
+                "id": "e1",
+                "user_message": {
+                    "raw_content": "my cat is called Miso",
+                    "embedding": [0.1, 0.2],
+                },
+                "system_message": {
+                    "raw_content": "Miso is a lovely name",
+                    "embedding": [0.1, 0.2],
+                },
+                "embedding": [0.1, 0.2],
+            },
+            score=0.9,
+            match_type=MatchType.KEYWORD,
+        ),
+        SearchResult(
+            entity={
+                "id": "t1",
+                "title": "Pets",
+                "summary": "About the cat",
+                "exchanges": [{"embedding": [0.1]}],
+                "embedding": [0.1],
+            },
+            score=0.4,
+            match_type=MatchType.KEYWORD,
+        ),
+    ]
+    result = await _call(server, "search_context", query="cat")
+    first, second = result["results"]
+    assert first["id"] == "e1"
+    assert first["entity_type"] == "exchange"
+    assert "my cat is called Miso" in first["content"]
+    assert "Miso is a lovely name" in first["content"]
+    assert second["id"] == "t1"
+    assert second["entity_type"] == "topic"
+    assert "Pets" in second["content"]
+    assert "embedding" not in json.dumps(result)
+
+
+async def test_search_context_stored_exchange_has_no_embedding(tmp_path):
+    from memorg.llm import LLMClient
+    from memorg.main import MemorgSystem
+    from memorg.storage.sqlite_storage import SQLiteStorageAdapter
+    from memorg.vector_store.usearch_vector_store import USearchVectorStore
+
+    class FakeProvider(LLMClient):
+        async def embed(self, text, *, model):
+            return [1.0] + [0.0] * 7
+
+        async def chat(self, messages, *, model, json_mode=False):
+            return "{}" if json_mode else "summary"
+
+    db_path = str(tmp_path / "mcp-search.db")
+    system = MemorgSystem(
+        storage=SQLiteStorageAdapter(db_path),
+        vector_store=USearchVectorStore(db_path, vector_dim=8),
+        llm_client=FakeProvider(),
+        embedding_dim=8,
+    )
+    server = MemorgMCP(db_path=db_path)
+    server.system = system
+
+    session = await _call(server, "create_session", user_id="u1", config={})
+    conversation = await _call(
+        server, "start_conversation", session_id=session["session_id"]
+    )
+    topic = await system.context_store.create_topic(
+        conversation["conversation_id"], "Pets"
+    )
+    exchange = await _call(
+        server,
+        "add_exchange",
+        topic_id=topic.id,
+        user_message="my cat is called Miso",
+        system_message="Miso is a lovely name",
+    )
+
+    result = await _call(server, "search_context", query="cat Miso")
+    assert result["total_results"] >= 1
+    contents = [item["content"] for item in result["results"]]
+    assert any("my cat is called Miso" in content for content in contents)
+    assert exchange["exchange_id"] in [item["id"] for item in result["results"]]
+    assert "embedding" not in json.dumps(result)
 
 
 async def test_search_context_unknown_scope_falls_back_to_all(server):

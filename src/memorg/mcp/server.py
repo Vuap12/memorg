@@ -16,6 +16,62 @@ from .._runtime import make_system
 
 logger = logging.getLogger(__name__)
 
+def _entity_field(entity: Any, name: str) -> Any:
+    """Read ``name`` from a stored-record dict or a model object."""
+    if isinstance(entity, dict):
+        return entity.get(name)
+    return getattr(entity, name, None)
+
+
+def _message_text(message: Any) -> str:
+    text = _entity_field(message, "raw_content")
+    if not isinstance(text, str):
+        text = _entity_field(message, "content")
+    return text if isinstance(text, str) else ""
+
+
+def _result_content(entity: Any) -> str:
+    """Readable text for a search result, never the stored record itself.
+
+    ``MemorgSystem.search_context`` returns dict entities: vector hits
+    (``{"id", "content", "score", "metadata"}``) and raw stored rows, whose
+    JSON includes embeddings. Only the text fields are surfaced here.
+    """
+    content = _entity_field(entity, "content")
+    if isinstance(content, str) and content:
+        return content
+    messages = [
+        _message_text(_entity_field(entity, name))
+        for name in ("user_message", "system_message")
+    ]
+    messages = [text for text in messages if text]
+    if messages:
+        return "\n".join(messages)
+    parts = [
+        _entity_field(entity, name) for name in ("title", "summary")
+    ]
+    return "\n".join(part for part in parts if isinstance(part, str) and part)
+
+
+def _entity_type(entity: Any) -> str:
+    metadata = _entity_field(entity, "metadata")
+    if isinstance(metadata, dict) and isinstance(metadata.get("type"), str):
+        return metadata["type"]
+    for field, entity_type in (
+        ("user_message", "exchange"),
+        ("exchanges", "topic"),
+        ("topics", "conversation"),
+        ("conversations", "session"),
+    ):
+        if _entity_field(entity, field) is not None:
+            return entity_type
+    if not isinstance(entity, dict):
+        name = type(entity).__name__.lower()
+        if name in {"session", "conversation", "topic", "exchange"}:
+            return name
+    return "unknown"
+
+
 class MemorgMCP:
     """MCP Server wrapper for the Memorg system."""
     
@@ -104,8 +160,10 @@ class MemorgMCP:
                 formatted_results = []
                 for result in results:
                     formatted_results.append({
+                        "id": _entity_field(result.entity, "id"),
+                        "entity_type": _entity_type(result.entity),
                         "score": result.score,
-                        "content": getattr(result.entity, 'content', getattr(result.entity, 'title', str(result.entity))),
+                        "content": _result_content(result.entity),
                         "type": result.match_type.value
                     })
                 
