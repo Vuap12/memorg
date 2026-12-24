@@ -58,6 +58,18 @@ async def test_create_item(manager, openai_client):
     assert stored.tags == ["a"]
 
 
+async def test_create_item_timestamps_are_timezone_aware(manager):
+    item = await manager.create_item("remember this", MemoryType.DOCUMENT)
+
+    assert item.created_at.tzinfo is not None
+    assert item.updated_at.tzinfo is not None
+
+    stored = await manager.memory_store.retrieve(item.id)
+    assert stored.created_at == item.created_at
+    assert stored.created_at.tzinfo is not None
+    assert stored.updated_at.tzinfo is not None
+
+
 async def test_create_item_without_embedding_when_it_fails(manager, openai_client):
     openai_client.embeddings.create.side_effect = RuntimeError("no network")
     item = await manager.create_item("text", MemoryType.TOPIC)

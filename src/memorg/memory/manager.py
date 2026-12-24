@@ -1,5 +1,5 @@
 from typing import List, Dict, Any, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 from openai import AsyncOpenAI
 from memorg.llm import LLMClient, as_llm_client
@@ -58,13 +58,14 @@ class GenericMemoryManager(MemoryManager):
         tags: Optional[List[str]] = None
     ) -> MemoryItem:
         """Create a new memory item."""
+        now = datetime.now(timezone.utc)
         item = MemoryItem(
             id=str(uuid.uuid4()),
             type=item_type,
             content=content,
             metadata=metadata or {},
-            created_at=datetime.utcnow(),
-            updated_at=datetime.utcnow(),
+            created_at=now,
+            updated_at=now,
             parent_id=parent_id,
             tags=tags or []
         )

@@ -1,6 +1,6 @@
 """Tests for memorg.memory.store.HierarchicalMemoryStore against a temporary SQLite file."""
 
-from datetime import datetime
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock
 
 import pytest
@@ -9,7 +9,7 @@ from memorg.memory.core import MemoryItem, MemoryQuery, MemoryScope, MemoryType
 from memorg.memory.store import HierarchicalMemoryStore
 from memorg.storage.sqlite_storage import SQLiteStorageAdapter
 
-_NOW = datetime(2026, 1, 2, 3, 4, 5)
+_NOW = datetime(2026, 1, 2, 3, 4, 5, tzinfo=timezone.utc)
 
 
 @pytest.fixture
@@ -52,6 +52,28 @@ async def test_store_retrieve_round_trip(store, item_type):
 
 async def test_retrieve_missing_returns_none(store):
     assert await store.retrieve("missing") is None
+
+
+async def test_legacy_naive_timestamps_are_read_as_utc(store):
+    # Rows written before timezone-aware timestamps hold naive ISO strings.
+    await store.storage.write("custom_memory", "old-1", {
+        "id": "old-1",
+        "type": "custom",
+        "content": "written long ago",
+        "metadata": {},
+        "created_at": "2026-01-02T03:04:05",
+        "updated_at": "2026-01-02T03:04:05",
+        "embedding": None,
+        "importance_score": 0.0,
+        "parent_id": None,
+        "tags": [],
+    })
+
+    loaded = await store.retrieve("old-1")
+
+    assert loaded.created_at == _NOW
+    assert loaded.created_at.tzinfo is not None
+    assert loaded.updated_at.tzinfo is not None
 
 
 async def test_exchange_with_embedding_is_added_to_vector_store(store):

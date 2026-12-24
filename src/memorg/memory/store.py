@@ -1,5 +1,5 @@
 from typing import List, Dict, Any, Optional
-from datetime import datetime
+from datetime import datetime, timezone
 import uuid
 import json
 from openai import AsyncOpenAI
@@ -153,16 +153,24 @@ class HierarchicalMemoryStore(MemoryStore):
                 return self._convert_to_memory_item(data, collection)
         return None
     
+    @staticmethod
+    def _parse_timestamp(value: Any) -> Optional[datetime]:
+        """Parse a stored timestamp, treating naive values as UTC.
+
+        Rows written before the generic memory API used timezone-aware
+        timestamps hold naive ISO strings; attaching UTC keeps them
+        comparable with aware datetimes instead of raising TypeError.
+        """
+        if isinstance(value, str):
+            value = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if isinstance(value, datetime) and value.tzinfo is None:
+            value = value.replace(tzinfo=timezone.utc)
+        return value if isinstance(value, datetime) else None
+
     def _convert_to_memory_item(self, data: Dict[str, Any], collection: str) -> MemoryItem:
         """Convert stored data to a MemoryItem."""
-        # Handle datetime conversion
-        created_at = data.get("created_at")
-        if isinstance(created_at, str):
-            created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
-        
-        updated_at = data.get("updated_at")
-        if isinstance(updated_at, str):
-            updated_at = datetime.fromisoformat(updated_at.replace("Z", "+00:00"))
+        created_at = self._parse_timestamp(data.get("created_at"))
+        updated_at = self._parse_timestamp(data.get("updated_at"))
         
         # Create MemoryItem based on collection type
         item_type = MemoryType(collection.rstrip('s')) if collection in ["sessions", "conversations", "topics", "exchanges"] else MemoryType(data.get("type", "custom"))
@@ -172,8 +180,8 @@ class HierarchicalMemoryStore(MemoryStore):
             type=item_type,
             content=data.get("content", ""),
             metadata=data.get("metadata", {}),
-            created_at=created_at or datetime.utcnow(),
-            updated_at=updated_at or datetime.utcnow(),
+            created_at=created_at or datetime.now(timezone.utc),
+            updated_at=updated_at or datetime.now(timezone.utc),
             embedding=data.get("embedding"),
             importance_score=data.get("importance_score", 0.0),
             parent_id=data.get("parent_id"),
@@ -196,7 +204,7 @@ class HierarchicalMemoryStore(MemoryStore):
                 item.metadata[key] = value
         
         # Update the stored item
-        item.updated_at = datetime.utcnow()
+        item.updated_at = datetime.now(timezone.utc)
         return await self.store(item) is not None
     
     async def delete(self, item_id: str) -> bool:
