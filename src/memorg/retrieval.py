@@ -1,6 +1,7 @@
 from typing import List, Dict, Any, Optional, Protocol
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import math
 from memorg.models import Exchange, Topic, Conversation, Entity, SearchResult, MatchType
 from openai import AsyncOpenAI
@@ -15,6 +16,58 @@ import logging
 
 # Configure logger
 logger = logging.getLogger(__name__)
+
+def _get(item: Any, key: str, default: Any = None) -> Any:
+    """Read ``key`` from a mapping or an object.
+
+    ``search_context`` ranks plain dicts (vector hits and raw stored
+    JSON), while other callers pass model objects, so scoring must not
+    assume attribute access. A ``metadata`` mapping is consulted as a
+    fallback for fields such as ``importance_score``.
+    """
+    if isinstance(item, Mapping):
+        if key in item:
+            return item[key]
+        metadata = item.get("metadata")
+        if isinstance(metadata, Mapping) and key in metadata:
+            return metadata[key]
+        return default
+    return getattr(item, key, default)
+
+
+def _as_float(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    result = float(value)
+    return result if math.isfinite(result) else None
+
+
+def _as_embedding(value: Any) -> Optional[List[float]]:
+    if not isinstance(value, (list, tuple)) or not value:
+        return None
+    embedding = [_as_float(component) for component in value]
+    if any(component is None for component in embedding):
+        return None
+    return embedding
+
+
+def _as_datetime(value: Any) -> Optional[datetime]:
+    """Accept a datetime or the ISO string stored in JSON rows."""
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        try:
+            return datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    return None
+
+
+def _naive_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value
+    return value.astimezone(timezone.utc).replace(tzinfo=None)
+
 
 @dataclass
 class ProcessedQuery:
@@ -201,67 +254,72 @@ class MultiFactorScorer(RelevanceScorer):
         self._cache_size = cache_size
         logger.info(f"Initialized MultiFactorScorer with weights: semantic={semantic_weight}, temporal={temporal_weight}, importance={importance_weight}")
 
-    def score(self, item: Any, query: ProcessedQuery, context: Dict[str, Any]) -> float:
+    def score_components(
+        self, item: Any, query: ProcessedQuery, context: Dict[str, Any]
+    ) -> Dict[str, float]:
+        """Weighted score per component present on ``item``.
+
+        Items may be model objects or the dicts ``search_context``
+        builds: vector hits (``{"id", "content", "score", "metadata"}``,
+        where ``score`` is the USearch cosine *distance*, so a smaller
+        value is a closer match) and keyword hits (raw stored JSON,
+        which may carry ``embedding``, an ISO ``created_at`` string and
+        ``importance_score``).
         """
-        Calculate a comprehensive relevance score for an item.
-        
-        The scoring process:
-        1. Computes semantic similarity using cached cosine similarity
-        2. Evaluates temporal relevance if temporal constraints exist
-        3. Assesses content importance based on various metrics
-        4. Combines scores using configurable weights
-        
-        Args:
-            item: The item to score
-            query: The processed query to score against
-            context: Additional context for scoring
-            
-        Returns:
-            float: A normalized score between 0 and 1
-        """
-        scores = []
-        
-        # Semantic similarity score with caching
-        if query.semantic_embedding and hasattr(item, "embedding"):
-            cache_key = (tuple(query.semantic_embedding), tuple(item.embedding))
-            if cache_key in self._similarity_cache:
-                semantic_score = self._similarity_cache[cache_key]
-                logger.debug(f"Using cached semantic score for item {getattr(item, 'id', 'unknown')}")
-            else:
-                semantic_score = self._calculate_semantic_similarity(
-                    query.semantic_embedding,
-                    item.embedding
+        components: Dict[str, float] = {}
+
+        if query.semantic_embedding:
+            semantic_score = None
+            embedding = _as_embedding(_get(item, "embedding"))
+            if embedding is not None:
+                cache_key = (tuple(query.semantic_embedding), tuple(embedding))
+                if cache_key in self._similarity_cache:
+                    semantic_score = self._similarity_cache[cache_key]
+                else:
+                    semantic_score = self._calculate_semantic_similarity(
+                        query.semantic_embedding, embedding
+                    )
+                    if len(self._similarity_cache) >= self._cache_size:
+                        self._similarity_cache.pop(
+                            next(iter(self._similarity_cache))
+                        )
+                    self._similarity_cache[cache_key] = semantic_score
+            elif isinstance(item, Mapping):
+                distance = _as_float(item.get("score"))
+                if distance is not None:
+                    # Cosine distance: 0 is identical, 2 is opposite.
+                    semantic_score = 1.0 - distance
+            if semantic_score is not None:
+                components["semantic"] = (
+                    max(0.0, min(1.0, semantic_score)) * self.semantic_weight
                 )
-                # Update cache with LRU-like behavior
-                if len(self._similarity_cache) >= self._cache_size:
-                    self._similarity_cache.pop(next(iter(self._similarity_cache)))
-                self._similarity_cache[cache_key] = semantic_score
-                logger.debug(f"Calculated new semantic score for item {getattr(item, 'id', 'unknown')}: {semantic_score:.3f}")
-            scores.append(semantic_score * self.semantic_weight)
-        
-        # Enhanced temporal relevance score
-        if query.temporal_constraints and hasattr(item, "created_at"):
-            temporal_score = self._calculate_temporal_relevance(
-                item.created_at,
-                query.temporal_constraints,
-                context.get("current_time", datetime.now())
-            )
-            logger.debug(f"Calculated temporal score for item {getattr(item, 'id', 'unknown')}: {temporal_score:.3f}")
-            scores.append(temporal_score * self.temporal_weight)
-        
-        # Enhanced importance score with context
-        if hasattr(item, "importance_score"):
+
+        if query.temporal_constraints:
+            created_at = _as_datetime(_get(item, "created_at"))
+            if created_at is not None:
+                current_time = _as_datetime(context.get("current_time"))
+                temporal_score = self._calculate_temporal_relevance(
+                    created_at,
+                    query.temporal_constraints,
+                    current_time or datetime.now(),
+                )
+                components["temporal"] = temporal_score * self.temporal_weight
+
+        importance = _as_float(_get(item, "importance_score"))
+        if importance is not None:
             importance_score = self._calculate_importance_score(
-                item.importance_score,
-                item,
-                context
+                importance, item, context
             )
-            logger.debug(f"Calculated importance score for item {getattr(item, 'id', 'unknown')}: {importance_score:.3f}")
-            scores.append(importance_score * self.importance_weight)
-        
-        final_score = sum(scores) if scores else 0.0
-        logger.debug(f"Final score for item {getattr(item, 'id', 'unknown')}: {final_score:.3f}")
-        return final_score
+            components["importance"] = importance_score * self.importance_weight
+
+        logger.debug(
+            "Score components for item %s: %s", _get(item, "id", "unknown"), components
+        )
+        return components
+
+    def score(self, item: Any, query: ProcessedQuery, context: Dict[str, Any]) -> float:
+        """Weighted relevance of an object or dict item, in [0, 1]."""
+        return sum(self.score_components(item, query, context).values())
 
     def _calculate_semantic_similarity(self, vec1: List[float], vec2: List[float]) -> float:
         """
@@ -324,7 +382,14 @@ class MultiFactorScorer(RelevanceScorer):
         Returns:
             float: Temporal relevance score (0 to 1)
         """
-        # Enhanced temporal relevance with recency bias
+        # Stored rows carry timezone-aware times while callers often
+        # pass naive constraints; compare everything as naive UTC.
+        item_time = _naive_utc(item_time)
+        current_time = _naive_utc(current_time)
+        constraints = {
+            key: _naive_utc(value) if isinstance(value, datetime) else value
+            for key, value in constraints.items()
+        }
         if "start" in constraints and "end" in constraints:
             if item_time < constraints["start"] or item_time > constraints["end"]:
                 logger.debug(f"Item time {item_time} outside constraints {constraints}")
@@ -377,20 +442,22 @@ class MultiFactorScorer(RelevanceScorer):
         logger.debug(f"Base importance score: {base_score:.3f}")
         
         # Boost score based on item metadata
-        if hasattr(item, "view_count"):
-            view_boost = 1.0 + 0.1 * min(item.view_count / 1000, 1.0)
+        view_count = _as_float(_get(item, "view_count"))
+        if view_count is not None:
+            view_boost = 1.0 + 0.1 * min(view_count / 1000, 1.0)
             importance_score *= view_boost
             logger.debug(f"Applied view count boost: {view_boost:.3f}")
         
-        if hasattr(item, "favorite_count"):
-            favorite_boost = 1.0 + 0.2 * min(item.favorite_count / 100, 1.0)
+        favorite_count = _as_float(_get(item, "favorite_count"))
+        if favorite_count is not None:
+            favorite_boost = 1.0 + 0.2 * min(favorite_count / 100, 1.0)
             importance_score *= favorite_boost
             logger.debug(f"Applied favorite count boost: {favorite_boost:.3f}")
         
         # Consider user preferences from context
         if "user_preferences" in context:
             user_prefs = context["user_preferences"]
-            if hasattr(item, "category") and item.category in user_prefs.get("preferred_categories", []):
+            if _get(item, "category") in user_prefs.get("preferred_categories", []):
                 importance_score *= 1.2
                 logger.debug("Applied category preference boost: 1.2")
         
@@ -450,7 +517,7 @@ class RetrievalSystem:
             float: The relevance score
         """
         score = self.relevance_scorer.score(item, query, context)
-        logger.debug(f"Scored item {getattr(item, 'id', 'unknown')}: {score:.3f}")
+        logger.debug("Scored item %s: %.3f", _get(item, 'id', 'unknown'), score)
         return score
 
     async def rank_results(
@@ -538,61 +605,21 @@ class RetrievalSystem:
         }
 
     def _determine_match_type(self, item: Any, query: ProcessedQuery, score: float) -> MatchType:
+        """Label a result by the component that actually scored it.
+
+        Works for dict items as well as objects; previously dicts had
+        no attributes to inspect, so every ``search_context`` result
+        was labelled IMPORTANCE whatever matched.
         """
-        Determine the type of match that led to the item's relevance.
-        
-        The match type is determined by:
-        1. Available scoring components (semantic, temporal, importance)
-        2. Relative contribution of each component to the final score
-        3. Fallback to simpler match types when components are missing
-        
-        Args:
-            item: The matched item
-            query: The processed query
-            score: The final relevance score
-            
-        Returns:
-            MatchType: The type of match that was most significant
-        """
-        logger.debug(f"Determining match type for item {getattr(item, 'id', 'unknown')}")
-        
-        # Determine the type of match based on scoring components
-        if not query.semantic_embedding or not hasattr(item, "embedding"):
-            if query.temporal_constraints and hasattr(item, "created_at"):
-                logger.debug("Match type: TEMPORAL (no semantic embedding)")
-                return MatchType.TEMPORAL
-            logger.debug("Match type: IMPORTANCE (no semantic embedding or temporal constraints)")
+        scorer = self.relevance_scorer
+        components = {}
+        if hasattr(scorer, "score_components"):
+            components = scorer.score_components(item, query, {})
+        if not components:
             return MatchType.IMPORTANCE
-        
-        if not query.temporal_constraints or not hasattr(item, "created_at"):
-            logger.debug("Match type: SEMANTIC (no temporal constraints)")
-            return MatchType.SEMANTIC
-        
-        if not hasattr(item, "importance_score"):
-            logger.debug("Match type: HYBRID (missing importance score)")
-            return MatchType.HYBRID
-        
-        # If all components are present, determine the dominant factor
-        semantic_score = self.relevance_scorer._calculate_semantic_similarity(
-            query.semantic_embedding,
-            item.embedding
-        ) * self.relevance_scorer.semantic_weight
-        
-        temporal_score = self.relevance_scorer._calculate_temporal_relevance(
-            item.created_at,
-            query.temporal_constraints,
-            datetime.now()
-        ) * self.relevance_scorer.temporal_weight
-        
-        importance_score = item.importance_score * self.relevance_scorer.importance_weight
-        
-        max_score = max(semantic_score, temporal_score, importance_score)
-        
-        match_type = (
-            MatchType.SEMANTIC if max_score == semantic_score
-            else MatchType.TEMPORAL if max_score == temporal_score
-            else MatchType.IMPORTANCE
-        )
-        
-        logger.debug(f"Match type: {match_type} (scores: semantic={semantic_score:.3f}, temporal={temporal_score:.3f}, importance={importance_score:.3f})")
-        return match_type
+        dominant = max(components, key=components.get)
+        return {
+            "semantic": MatchType.SEMANTIC,
+            "temporal": MatchType.TEMPORAL,
+            "importance": MatchType.IMPORTANCE,
+        }[dominant]

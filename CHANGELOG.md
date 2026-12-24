@@ -41,6 +41,11 @@ and this project follows the [versioning policy](#versioning) below.
   of at import time (#3, #8).
 
 ### Fixed
+- `search_context` results are ranked by relevance again: the scorer
+  now reads the dicts it is given (vector-hit distance, and stored
+  JSON `embedding` / `created_at` / `importance_score`) instead of
+  scoring every result 0.0, and `match_type` reflects the component
+  that matched (#51).
 - Package now installs as `memorg` instead of a top-level `app`
   package, so `import memorg` works. The `memorg-mcp` command is now
   included in the published package. Sources are built from

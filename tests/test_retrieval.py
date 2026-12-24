@@ -1,14 +1,15 @@
 import pytest
 import asyncio
 from unittest.mock import Mock, AsyncMock
-from datetime import datetime
+from datetime import datetime, timezone
 from memorg.retrieval import (
     ProcessedQuery,
     SimpleQueryProcessor,
     MultiFactorScorer,
     RetrievalSystem
 )
-from memorg.models import Exchange, Message, ParsedContent, Entity, EntityType, MatchType
+from memorg.models import Exchange, Message, ParsedContent, Entity, EntityType, MatchType, SearchScope
+from memorg.main import MemorgSystem
 
 class TestSimpleQueryProcessor:
     """Test the SimpleQueryProcessor implementation."""
@@ -222,3 +223,64 @@ class TestRetrievalSystem:
         assert "pagination" in result
         assert "metadata" in result
         assert isinstance(result["results"], list)
+
+class TestDictResultScoring:
+    """search_context ranks dicts, not model objects (#51)."""
+
+    def _query(self, **kwargs):
+        return ProcessedQuery(
+            original_query="kangaroo",
+            expanded_terms=["kangaroo"],
+            entities=[],
+            semantic_embedding=[1.0, 0.0],
+            **kwargs,
+        )
+
+    def test_vector_hit_dicts_score_by_distance(self):
+        scorer = MultiFactorScorer()
+        near = {"id": "near", "content": "kangaroo", "score": 0.05, "metadata": {}}
+        far = {"id": "far", "content": "unrelated", "score": 0.9, "metadata": {}}
+        # "score" is a cosine distance: smaller is closer.
+        assert scorer.score(near, self._query(), {}) > scorer.score(far, self._query(), {}) > 0
+
+    def test_keyword_hit_dict_scores_embedding_importance_and_time(self):
+        scorer = MultiFactorScorer()
+        item = {
+            "id": "kw",
+            "embedding": [1.0, 0.0],
+            "importance_score": 0.9,
+            "created_at": "2026-12-20T00:00:00+00:00",
+        }
+        query = self._query(
+            temporal_constraints={
+                "start": datetime(2026, 12, 1),
+                "end": datetime(2026, 12, 31),
+            }
+        )
+        components = scorer.score_components(
+            item, query, {"current_time": datetime(2026, 12, 21, tzinfo=timezone.utc)}
+        )
+        assert set(components) == {"semantic", "temporal", "importance"}
+        assert all(value > 0 for value in components.values())
+
+    @pytest.mark.asyncio
+    async def test_search_context_ranks_closest_dict_first(self, mock_openai_client):
+        system = object.__new__(MemorgSystem)
+        system.retrieval_system = RetrievalSystem(
+            query_processor=SimpleQueryProcessor(mock_openai_client),
+            relevance_scorer=MultiFactorScorer(),
+        )
+        system.retrieval_system.process_query = AsyncMock(return_value=self._query())
+        system.context_store = Mock()
+        system.context_store.vector_store.search_nearest = AsyncMock(
+            return_value=[
+                {"id": "far", "text_content": "unrelated", "score": 0.9, "metadata": {}},
+                {"id": "near", "text_content": "kangaroo", "score": 0.05, "metadata": {}},
+            ]
+        )
+
+        results = await system.search_context("kangaroo", SearchScope.ALL, max_results=2)
+
+        assert [result.entity["id"] for result in results] == ["near", "far"]
+        assert results[0].score > results[1].score > 0
+        assert results[0].match_type == MatchType.SEMANTIC
