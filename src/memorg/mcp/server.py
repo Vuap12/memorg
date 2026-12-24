@@ -29,6 +29,7 @@ class MemorgMCP:
         self.llm_client = llm_client
         self.mcp = FastMCP("memorg")
         self.system: Optional[MemorgSystem] = None
+        self._init_lock: Optional[asyncio.Lock] = None
         self._setup_routes()
     
     def _setup_routes(self):
@@ -37,11 +38,10 @@ class MemorgMCP:
         @self.mcp.tool(name="create_session", description="Create a new Memorg session")
         async def create_session(user_id: str, config: Dict[str, Any]) -> Dict[str, Any]:
             """Create a new Memorg session"""
-            if not self.system:
-                await self.initialize_system()
+            system = await self._get_system()
             
             try:
-                session = await self.system.create_session(user_id, config)
+                session = await system.create_session(user_id, config)
                 return {
                     "session_id": session.id,
                     "created_at": session.created_at.isoformat(),
@@ -55,11 +55,10 @@ class MemorgMCP:
         @self.mcp.tool(name="start_conversation", description="Start a new conversation in a session")
         async def start_conversation(session_id: str) -> Dict[str, Any]:
             """Start a new conversation in a session"""
-            if not self.system:
-                await self.initialize_system()
+            system = await self._get_system()
             
             try:
-                conversation = await self.system.start_conversation(session_id)
+                conversation = await system.start_conversation(session_id)
                 return {
                     "conversation_id": conversation.id,
                     "created_at": conversation.created_at.isoformat(),
@@ -73,11 +72,10 @@ class MemorgMCP:
         @self.mcp.tool(name="add_exchange", description="Add a new exchange to a topic")
         async def add_exchange(topic_id: str, user_message: str, system_message: str) -> Dict[str, Any]:
             """Add a new exchange to a topic"""
-            if not self.system:
-                await self.initialize_system()
+            system = await self._get_system()
             
             try:
-                exchange = await self.system.add_exchange(topic_id, user_message, system_message)
+                exchange = await system.add_exchange(topic_id, user_message, system_message)
                 return {
                     "exchange_id": exchange.id,
                     "created_at": exchange.created_at.isoformat(),
@@ -93,13 +91,12 @@ class MemorgMCP:
         @self.mcp.tool(name="search_context", description="Search through conversation history")
         async def search_context(query: str, scope: str = "ALL", max_results: int = 10) -> Dict[str, Any]:
             """Search through conversation history"""
-            if not self.system:
-                await self.initialize_system()
+            system = await self._get_system()
             
             try:
                 from ..models import SearchScope
                 search_scope = SearchScope[scope] if scope in SearchScope.__members__ else SearchScope.ALL
-                results = await self.system.search_context(query, search_scope, max_results)
+                results = await system.search_context(query, search_scope, max_results)
                 
                 formatted_results = []
                 for result in results:
@@ -122,11 +119,10 @@ class MemorgMCP:
         @self.mcp.tool(name="get_memory_usage", description="Get current memory usage statistics")
         async def get_memory_usage() -> Dict[str, Any]:
             """Get current memory usage statistics"""
-            if not self.system:
-                await self.initialize_system()
+            system = await self._get_system()
             
             try:
-                usage = await self.system.get_memory_usage()
+                usage = await system.get_memory_usage()
                 return {
                     "total_tokens": usage.get("total_tokens", 0),
                     "active_items": usage.get("active_items", 0),
@@ -142,13 +138,12 @@ class MemorgMCP:
         @self.mcp.tool(name="optimize_context", description="Optimize context for token efficiency")
         async def optimize_context(content: str, max_tokens: int) -> Dict[str, Any]:
             """Optimize context for token efficiency"""
-            if not self.system:
-                await self.initialize_system()
+            system = await self._get_system()
             
             try:
                 # Create empty entities list for optimization
                 entities = []
-                result = await self.system.optimize_context(content, entities, max_tokens)
+                result = await system.optimize_context(content, entities, max_tokens)
                 return {
                     "optimized_content": result,
                     "original_length": len(content),
@@ -158,6 +153,25 @@ class MemorgMCP:
                 logger.error(f"Error optimizing context: {e}")
                 raise
     
+    async def _get_system(self) -> MemorgSystem:
+        """Return the shared MemorgSystem, building it exactly once.
+
+        Concurrent first tool calls (SSE transport, or a client firing
+        several calls at start-up) must not each build a MemorgSystem:
+        two instances would open separate USearch indexes on the same
+        file and the later persist could drop the other's vectors. The
+        lock is created lazily, inside the running loop; creating it is
+        synchronous, so racing callers cannot each create their own.
+        """
+        if self.system is not None:
+            return self.system
+        if self._init_lock is None:
+            self._init_lock = asyncio.Lock()
+        async with self._init_lock:
+            if self.system is None:
+                await self.initialize_system()
+        return self.system
+
     async def initialize_system(self):
         """Initialize the Memorg system."""
         logger.info("Initializing Memorg system")

@@ -1,3 +1,4 @@
+import asyncio
 import json
 import sys
 from datetime import datetime
@@ -153,6 +154,50 @@ async def test_optimize_context(server):
         "original_length": len("a longer text"),
         "optimized_length": len("short"),
     }
+
+
+async def test_concurrent_first_tool_calls_initialise_system_once(monkeypatch):
+    server = MemorgMCP()
+    fake_system = AsyncMock()
+    fake_system.create_session.return_value = SimpleNamespace(
+        id="s1", created_at=_NOW, user_id="u1", system_config={}
+    )
+    fake_system.get_memory_usage.return_value = {}
+    calls = []
+
+    def fake_make_system(db_path, llm_client=None):
+        calls.append(db_path)
+        return fake_system
+
+    monkeypatch.setattr("memorg.mcp.server.make_system", fake_make_system)
+
+    session, usage = await asyncio.gather(
+        _call(server, "create_session", user_id="u1", config={}),
+        _call(server, "get_memory_usage"),
+    )
+
+    assert calls == [server.db_path]
+    assert session["session_id"] == "s1"
+    assert usage["total_tokens"] == 0
+    assert server.system is fake_system
+
+
+async def test_get_system_waits_for_a_slow_initialisation(monkeypatch):
+    """The lock, not luck: a second caller waits instead of re-initialising."""
+    server = MemorgMCP()
+    initialisations = []
+
+    async def slow_initialize():
+        initialisations.append(1)
+        await asyncio.sleep(0.01)
+        server.system = AsyncMock()
+
+    monkeypatch.setattr(server, "initialize_system", slow_initialize)
+
+    first, second = await asyncio.gather(server._get_system(), server._get_system())
+
+    assert initialisations == [1]
+    assert first is second is server.system
 
 
 async def test_system_errors_propagate(server):

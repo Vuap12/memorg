@@ -41,6 +41,10 @@ and this project follows the [versioning policy](#versioning) below.
   of at import time (#3, #8).
 
 ### Fixed
+- The MCP server built its `MemorgSystem` behind an unlocked
+  check-then-initialise in every tool, so concurrent first calls could
+  build two systems (two USearch indexes on one file). Initialisation
+  now happens once, behind an `asyncio.Lock` in `_get_system()` (#60).
 - Package now installs as `memorg` instead of a top-level `app`
   package, so `import memorg` works. The `memorg-mcp` command is now
   included in the published package. Sources are built from
