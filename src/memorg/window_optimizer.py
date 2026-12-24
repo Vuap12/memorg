@@ -264,8 +264,21 @@ Text to optimize:
         )
         
         optimized_content = response_text
+        if not optimized_content.strip():
+            # An empty reply is no optimization at all; fall back to
+            # truncating the original content.
+            optimized_content = content
+
+        # The model was asked for approximately max_tokens and routinely
+        # overshoots; guarantee the result actually fits the budget.
         optimized_tokens = len(self.encoding.encode(optimized_content))
-        
+        truncated = optimized_tokens > max_tokens
+        if truncated:
+            optimized_content = self.encoding.decode(
+                self.encoding.encode(optimized_content)[:max(0, max_tokens)]
+            )
+            optimized_tokens = len(self.encoding.encode(optimized_content))
+
         return OptimizedContext(
             content=optimized_content,
             token_count=optimized_tokens,
@@ -273,6 +286,7 @@ Text to optimize:
             metadata={
                 "optimization_level": optimized_tokens / current_tokens,
                 "model": self.model,
+                "truncated": truncated,
             }
         )
 

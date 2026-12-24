@@ -76,6 +76,22 @@ class TestTokenOptimizer:
         assert isinstance(result, OptimizedContext)
         assert result.content == "Optimized content"
 
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("reply", ["word " * 50, ""])
+    async def test_optimize_output_fits_max_tokens(self, token_optimizer, mock_openai_client, reply):
+        """An over-long or empty model reply still fits max_tokens."""
+        mock_response = Mock()
+        mock_response.choices = [Mock()]
+        mock_response.choices[0].message.content = reply
+        mock_openai_client.chat.completions.create.return_value = mock_response
+
+        content = "Original content worth keeping. " * 50
+        result = await token_optimizer.optimize(content, max_tokens=10)
+
+        assert result.token_count <= 10
+        assert result.content
+        assert result.metadata["truncated"] is True
+
 class TestContextWindowOptimizer:
     """Test the ContextWindowOptimizer implementation."""
     
