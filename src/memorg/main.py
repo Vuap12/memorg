@@ -25,7 +25,7 @@ from memorg.window_optimizer import (
 from memorg.retention import RetentionManager, RetentionPolicy, ErasureReport
 from memorg.storage.sqlite_storage import SQLiteStorageAdapter
 from memorg.vector_store.usearch_vector_store import USearchVectorStore
-from memorg.model_config import DEFAULT_CHAT_MODEL, DEFAULT_EMBEDDING_MODEL
+from memorg.model_config import DEFAULT_CHAT_MODEL, DEFAULT_EMBEDDING_MODEL, encoding_for_model
 
 # Import new memory components
 from memorg.memory.core import MemoryType, MemoryScope
@@ -295,14 +295,31 @@ class MemorgSystem:
             # Get vector store statistics
             vector_stats = await self.context_store.vector_store.get_stats()
             
-            # Calculate total tokens across all collections
+            # Count real tokens with the chat model's tokenizer. Only
+            # exchanges and custom items are counted: sessions,
+            # conversations and topics hold nested copies of exchanges
+            # and would double count them.
+            encoding = encoding_for_model(self.chat_model)
             total_tokens = 0
-            for collection in ["sessions", "conversations", "topics", "exchanges"]:
-                items = await self.context_store.storage.query(collection, {})
-                for item in items:
-                    if isinstance(item, dict) and "content" in item:
-                        # Estimate tokens (roughly 4 characters per token)
-                        total_tokens += len(item["content"]) // 4
+
+            for item in await self.context_store.storage.query("exchanges", {}):
+                if not isinstance(item, dict):
+                    continue
+                texts = []
+                for key in ("user_message", "system_message"):
+                    message = item.get(key)
+                    if isinstance(message, dict):
+                        raw = message.get("raw_content")
+                        if isinstance(raw, str) and raw:
+                            texts.append(raw)
+                if not texts and isinstance(item.get("content"), str):
+                    # Exchange rows written without message objects.
+                    texts.append(item["content"])
+                total_tokens += sum(len(encoding.encode(text)) for text in texts)
+
+            for item in await self.context_store.storage.query("custom_memory", {}):
+                if isinstance(item, dict) and isinstance(item.get("content"), str):
+                    total_tokens += len(encoding.encode(item["content"]))
             
             return {
                 "total_tokens": total_tokens,

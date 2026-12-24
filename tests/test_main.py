@@ -8,6 +8,7 @@ from memorg.main import MemorgSystem
 from memorg.models import Session, Conversation, Topic, Exchange, SearchScope
 from memorg.storage.sqlite_storage import SQLiteStorageAdapter
 from memorg.vector_store.usearch_vector_store import USearchVectorStore
+from memorg.model_config import encoding_for_model
 
 class TestMemorgSystem:
     """Test the MemorgSystem implementation."""
@@ -169,3 +170,33 @@ class TestMemorgSystem:
         assert "compressed_items" in usage
         assert "vector_count" in usage
         assert "index_size" in usage
+
+    @pytest.mark.asyncio
+    async def test_get_memory_usage_counts_real_tokens(self, memorg_system):
+        """total_tokens is the tokenizer count of the stored text."""
+        storage = memorg_system.context_store.storage
+        exchanges = [
+            ("Hello there, how are you today?", "I am doing very well, thanks."),
+            ("Tell me about the moon.", "The moon orbits the Earth monthly."),
+        ]
+        for i, (user_text, system_text) in enumerate(exchanges):
+            await storage.write("exchanges", f"ex-{i}", {
+                "id": f"ex-{i}",
+                "user_message": {"raw_content": user_text},
+                "system_message": {"raw_content": system_text},
+            })
+        custom_text = "A custom note worth remembering."
+        await storage.write("custom_memory", "note-1", {
+            "id": "note-1",
+            "content": custom_text,
+        })
+
+        usage = await memorg_system.get_memory_usage()
+
+        encoding = encoding_for_model(memorg_system.chat_model)
+        expected = sum(
+            len(encoding.encode(text))
+            for pair in exchanges for text in pair
+        ) + len(encoding.encode(custom_text))
+        assert expected > 0
+        assert usage["total_tokens"] == expected
