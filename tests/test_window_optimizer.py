@@ -117,7 +117,38 @@ class TestContextWindowOptimizer:
         
         # Check the result
         assert isinstance(result, OptimizedContext)
-    
+
+    @pytest.mark.asyncio
+    async def test_optimize_context_short_content_skips_summarisation(
+        self, context_optimizer, mock_openai_client
+    ):
+        entities = [Entity("test", EntityType.PERSON, 0.8, {})]
+
+        result = await context_optimizer.optimize_context(
+            "short text", entities, max_tokens=4000
+        )
+
+        assert result.content == "short text"
+        assert result.preserved_entities == entities
+        assert result.metadata == {"optimization_level": 1.0, "summarized": False}
+        mock_openai_client.chat.completions.create.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_optimize_context_long_content_still_summarises(
+        self, context_optimizer, mock_openai_client
+    ):
+        mock_response = Mock()
+        mock_response.choices = [Mock()]
+        mock_response.choices[0].message.content = "Summarized content"
+        mock_openai_client.chat.completions.create.return_value = mock_response
+
+        result = await context_optimizer.optimize_context(
+            "word " * 500, [], max_tokens=10
+        )
+
+        assert result.content == "Summarized content"
+        mock_openai_client.chat.completions.create.assert_awaited()
+
     def test_create_prompt_template(self, context_optimizer):
         """Test creating a prompt template."""
         # Create a test context

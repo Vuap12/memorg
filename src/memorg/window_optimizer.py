@@ -298,19 +298,35 @@ class ContextWindowOptimizer:
         max_tokens: int
     ) -> OptimizedContext:
         """Optimizes context by applying summarization and token optimization in sequence.
-        
-        This method first summarizes the content to preserve important entities and
-        relationships, then optimizes the token count if needed. The result is a
-        context that fits within token limits while maintaining key information.
-        
+
+        Content that already fits in ``max_tokens`` is returned unchanged,
+        with no model call. Longer content is first summarized to preserve
+        important entities and relationships, then optimized to fit the
+        token limit.
+
         Args:
             content: The text content to be optimized
             entities: List of entities that must be preserved
             max_tokens: Maximum number of tokens allowed in the final context
-            
+
         Returns:
             OptimizedContext object containing the final optimized content
         """
+        # Count first: summarizing content that already fits only pays for a
+        # chat completion to paraphrase text that needed no change.
+        encoding = getattr(self.token_optimization_strategy, "encoding", None) or getattr(
+            self.summarization_strategy, "encoding", None
+        )
+        if encoding is not None:
+            token_count = len(encoding.encode(content))
+            if token_count <= max_tokens:
+                return OptimizedContext(
+                    content=content,
+                    token_count=token_count,
+                    preserved_entities=entities,
+                    metadata={"optimization_level": 1.0, "summarized": False},
+                )
+
         # First, try to summarize the content
         summarized = await self.summarization_strategy.summarize(content, entities)
         
