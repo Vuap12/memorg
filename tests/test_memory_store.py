@@ -1,13 +1,14 @@
 """Tests for memorg.memory.store.HierarchicalMemoryStore against a temporary SQLite file."""
 
 from datetime import datetime
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from memorg.memory.core import MemoryItem, MemoryQuery, MemoryScope, MemoryType
 from memorg.memory.store import HierarchicalMemoryStore
 from memorg.storage.sqlite_storage import SQLiteStorageAdapter
+from memorg.vector_store.usearch_vector_store import USearchVectorStore
 
 _NOW = datetime(2026, 1, 2, 3, 4, 5)
 

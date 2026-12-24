@@ -47,5 +47,22 @@ class TestUSearchVectorStore:
             if os.path.exists(index_path):
                 os.unlink(index_path)
     
+    @pytest.mark.asyncio
+    async def test_search_nearest_score_is_cosine_similarity(self, tmp_path):
+        """score is a similarity (higher is better), not a distance."""
+        store = USearchVectorStore(db_path=str(tmp_path / "vectors.db"), vector_dim=2)
+        await store.add_vector("identical", [1.0, 0.0])
+        await store.add_vector("between", [0.7071, 0.7071])
+        await store.add_vector("orthogonal", [0.0, 1.0])
+
+        results = await store.search_nearest([1.0, 0.0], 3)
+
+        assert [r["id"] for r in results] == ["identical", "between", "orthogonal"]
+        scores = [r["score"] for r in results]
+        assert scores == sorted(scores, reverse=True)
+        assert scores[0] == pytest.approx(1.0, abs=1e-5)
+        assert scores[2] == pytest.approx(0.0, abs=1e-5)
+        assert results[0]["distance"] == pytest.approx(0.0, abs=1e-5)
+
     # Skip the other tests for now as they're failing due to USearch issues
     # These tests would need to be fixed by addressing the USearch library issues

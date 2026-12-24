@@ -146,7 +146,12 @@ class USearchVectorStore(VectorStore):
             raise
 
     async def search_nearest(self, vector: List[float], limit: int) -> List[Dict[str, Any]]:
-        """Search for nearest vectors using USearch, filtering out deleted items."""
+        """Search for nearest vectors using USearch, filtering out deleted items.
+
+        Each result's ``score`` is the cosine similarity (``1 - distance``),
+        so higher is better and an identical vector scores about 1.0. The
+        raw cosine distance from the index is kept as ``distance``.
+        """
         try:
             # Convert vector to numpy array
             vector_array = np.array(vector, dtype=np.float32)
@@ -171,7 +176,8 @@ class USearchVectorStore(VectorStore):
                         string_id, metadata, text_content = row
                         results.append({
                             "id": string_id,
-                            "score": float(match.distance),
+                            "score": 1.0 - float(match.distance),
+                            "distance": float(match.distance),
                             "metadata": json.loads(metadata),
                             "text_content": text_content
                         })

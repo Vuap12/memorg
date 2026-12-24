@@ -41,6 +41,9 @@ and this project follows the [versioning policy](#versioning) below.
   of at import time (#3, #8).
 
 ### Fixed
+- Vector search scores are now cosine similarities (higher is better)
+  instead of cosine distances, so semantic results are ordered best
+  first. `search_nearest` results also carry the raw `distance` (#45).
 - Package now installs as `memorg` instead of a top-level `app`
   package, so `import memorg` works. The `memorg-mcp` command is now
   included in the published package. Sources are built from
