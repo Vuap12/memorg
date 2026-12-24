@@ -127,7 +127,7 @@ Run the hybrid context search.
 }
 ```
 
-`scope` accepts the names of the `SearchScope` enum (`SESSION`, `CONVERSATION`, `TOPIC`, `ALL`). Unknown values default to `ALL`.
+`scope` accepts the names of the `SearchScope` enum (`SESSION`, `CONVERSATION`, `TOPIC`, `ALL`), but only `ALL` is supported so far; narrower scopes return no results. Unknown values default to `ALL`.
 
 **Output**
 

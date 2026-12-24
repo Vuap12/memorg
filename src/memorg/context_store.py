@@ -44,6 +44,14 @@ class ContextStore:
         self.embedding_model = embedding_model
         logger.info("Initialized ContextStore with storage, vector store, and OpenAI client")
 
+    @staticmethod
+    def _require_supported_scope(scope: SearchScope) -> None:
+        """Narrower scopes are not implemented; say so instead of returning []."""
+        if scope != SearchScope.ALL:
+            raise ValueError(
+                f"scope {scope} is not supported yet; use SearchScope.ALL"
+            )
+
     async def create_session(self, user_id: str, config: Dict[str, Any]) -> Session:
         """
         Create a new session for a user with specified configuration.
@@ -296,25 +304,24 @@ class ContextStore:
         Returns:
             List[SearchResult]: List of matching results with relevance scores
         """
+        self._require_supported_scope(scope)
         logger.info(f"Performing keyword search with query='{query}', scope={scope}")
-        # Implement keyword search based on scope
         results = []
-        if scope == SearchScope.ALL:
-            # Search across all collections
-            for collection in ["sessions", "conversations", "topics", "exchanges"]:
-                logger.debug(f"Searching in collection: {collection}")
-                items = await self.storage.query(collection, {"$text": {"$search": query}})
-                logger.debug(f"Found {len(items)} items in {collection}")
-                for item in items:
-                    results.append(SearchResult(
-                        entity=item,
-                        score=item.get("score", 0.0),
-                        match_type=MatchType.KEYWORD
-                    ))
+        # Search across all collections
+        for collection in ["sessions", "conversations", "topics", "exchanges"]:
+            logger.debug(f"Searching in collection: {collection}")
+            items = await self.storage.query(collection, {"$text": {"$search": query}})
+            logger.debug(f"Found {len(items)} items in {collection}")
+            for item in items:
+                results.append(SearchResult(
+                    entity=item,
+                    score=item.get("score", 0.0),
+                    match_type=MatchType.KEYWORD
+                ))
         logger.info(f"Keyword search completed with {len(results)} results")
         return results
 
-    async def search_by_semantic(self, embedding: List[float], scope: SearchScope) -> List[SearchResult]:
+    async def search_by_semantic(self, embedding: List[float], scope: SearchScope, limit: int = 10) -> List[SearchResult]:
         """
         Search for content using semantic similarity.
         
@@ -324,31 +331,30 @@ class ContextStore:
         
         Args:
             embedding: Vector representation of the search query
-            scope: Scope of the search (ALL, SESSIONS, CONVERSATIONS, etc.)
+            scope: Scope of the search; only SearchScope.ALL is supported
+            limit: Maximum number of nearest vectors to consider
             
         Returns:
             List[SearchResult]: List of semantically similar results with similarity scores
         """
+        self._require_supported_scope(scope)
         logger.info(f"Performing semantic search with scope={scope}")
-        # Implement semantic search using vector store
         results = []
-        vector_results = await self.vector_store.search_nearest(embedding, limit=10)
+        vector_results = await self.vector_store.search_nearest(embedding, limit=limit)
         logger.debug(f"Found {len(vector_results)} nearest vectors")
-        
+
         for result in vector_results:
             entity_id = result["id"]
-            # Fetch full entity based on scope
-            if scope == SearchScope.ALL:
-                for collection in ["sessions", "conversations", "topics", "exchanges"]:
-                    entity = await self.storage.read(collection, entity_id)
-                    if entity:
-                        results.append(SearchResult(
-                            entity=entity,
-                            score=result["score"],
-                            match_type=MatchType.SEMANTIC
-                        ))
-                        logger.debug(f"Found matching entity in {collection}: {entity_id}")
-                        break
-        
+            for collection in ["sessions", "conversations", "topics", "exchanges"]:
+                entity = await self.storage.read(collection, entity_id)
+                if entity:
+                    results.append(SearchResult(
+                        entity=entity,
+                        score=result["score"],
+                        match_type=MatchType.SEMANTIC
+                    ))
+                    logger.debug(f"Found matching entity in {collection}: {entity_id}")
+                    break
+
         logger.info(f"Semantic search completed with {len(results)} results")
         return results

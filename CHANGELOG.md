@@ -41,6 +41,11 @@ and this project follows the [versioning policy](#versioning) below.
   of at import time (#3, #8).
 
 ### Fixed
+- `ContextStore.search_by_keyword` and `search_by_semantic` silently
+  returned an empty list for `SESSION`/`CONVERSATION`/`TOPIC` scopes.
+  They now raise `ValueError` until narrower scopes are implemented,
+  and `search_by_semantic` takes a `limit` parameter instead of
+  hard-coding 10 (#66).
 - Package now installs as `memorg` instead of a top-level `app`
   package, so `import memorg` works. The `memorg-mcp` command is now
   included in the published package. Sources are built from

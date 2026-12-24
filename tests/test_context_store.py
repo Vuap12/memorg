@@ -214,3 +214,40 @@ class TestContextStore:
         
         # Check the result
         assert isinstance(results, list)
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "scope",
+        [SearchScope.SESSION, SearchScope.CONVERSATION, SearchScope.TOPIC],
+    )
+    async def test_search_by_keyword_rejects_unsupported_scope(
+        self, context_store, scope
+    ):
+        with pytest.raises(ValueError, match="not supported yet"):
+            await context_store.search_by_keyword("test", scope)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "scope",
+        [SearchScope.SESSION, SearchScope.CONVERSATION, SearchScope.TOPIC],
+    )
+    async def test_search_by_semantic_rejects_unsupported_scope(
+        self, context_store, scope
+    ):
+        context_store.vector_store.search_nearest = AsyncMock(return_value=[])
+        with pytest.raises(ValueError, match="not supported yet"):
+            await context_store.search_by_semantic([0.1] * 8, scope)
+        context_store.vector_store.search_nearest.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_search_by_semantic_passes_limit(self, context_store):
+        context_store.vector_store.search_nearest = AsyncMock(return_value=[])
+        embedding = [0.1] * 8
+
+        results = await context_store.search_by_semantic(
+            embedding, SearchScope.ALL, limit=3
+        )
+
+        assert results == []
+        context_store.vector_store.search_nearest.assert_awaited_once_with(
+            embedding, limit=3
+        )
